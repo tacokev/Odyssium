@@ -909,6 +909,17 @@ class OdysseyViewModel @Inject constructor(
             .let { found -> found.firstOrNull { it.type == ClubClient.PODCAST_YEAR_TYPE } ?: found.firstOrNull() }
 
     /** Everything [grouping] plays, in order - what playing a whole grouping search result queues. */
+    /** The episode's own cover (its image_medium, the club's per-episode thumbnail), or null when
+     * it isn't in a loaded album or only has the album cover. image_large is the album's cover. */
+    fun episodeCoverUrl(episodeId: String): String? {
+        for (album in _albums.value) {
+            val episode = album.episodes.firstOrNull { it["id"] == episodeId } ?: continue
+            val own = (episode["image_medium"] as? String)?.takeIf { it.isNotBlank() }
+            return own?.takeIf { it != episode["image_large"] }
+        }
+        return null
+    }
+
     fun episodesOf(grouping: ClubGrouping): List<Map<String, Any>> = when (grouping.type) {
         "Album" -> baseAlbums.firstOrNull { it.name == grouping.name }?.episodes.orEmpty()
         "Playlist" -> clubClient.playlistEpisodesFrom(groupings.value, grouping.id) +

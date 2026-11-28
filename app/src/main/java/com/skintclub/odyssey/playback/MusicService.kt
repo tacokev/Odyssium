@@ -51,6 +51,10 @@ import com.skintclub.odyssey.MainActivity
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.constants.*
+import android.net.Uri
+import com.skintclub.odyssey.playback.queues.chosenArtwork
+import com.skintclub.odyssey.playback.queues.EXTRA_EPISODE_ARTWORK
+import com.skintclub.odyssey.playback.queues.EXTRA_ALBUM_ARTWORK
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandToggleLike
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandToggleRepeatMode
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandToggleShuffle
@@ -248,6 +252,13 @@ class MusicService :
         currentMediaMetadata.debounce(1000).collect(scope) {
             updateNotification()
         }
+
+        // The notification's artwork follows "Episode cover": flipping it swaps the artwork on
+        // everything already queued (only the metadata changes, so playback carries on).
+        dataStore.data
+            .map { it[PlayerEpisodeCoverKey] ?: false }
+            .distinctUntilChanged()
+            .collect(scope) { applyEpisodeCoverArtwork(it) }
 
         dataStore.data
             .map { it[SkipSilenceKey] ?: false }
@@ -474,6 +485,22 @@ class MusicService :
                 putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
             },
         )
+    }
+
+    private fun applyEpisodeCoverArtwork(useEpisodeCover: Boolean) {
+        for (index in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(index)
+            val extras = item.mediaMetadata.extras ?: continue
+            if (!extras.containsKey(EXTRA_ALBUM_ARTWORK)) continue
+            val wanted = chosenArtwork(extras.getString(EXTRA_ALBUM_ARTWORK), extras.getString(EXTRA_EPISODE_ARTWORK), useEpisodeCover)
+            if (wanted == item.mediaMetadata.artworkUri?.toString()) continue
+            player.replaceMediaItem(
+                index,
+                item.buildUpon()
+                    .setMediaMetadata(item.mediaMetadata.buildUpon().setArtworkUri(wanted?.let(Uri::parse)).build())
+                    .build(),
+            )
+        }
     }
 
     override fun onMediaItemTransition(

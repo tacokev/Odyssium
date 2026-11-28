@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -25,12 +29,16 @@ fun ShimmerHost(
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Only sweep while the screen is actually in front of the user; a placeholder sitting
+    // behind another screen or a backgrounded app doesn't need to keep drawing frames.
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val shimmering = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     Column(
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = verticalArrangement,
         modifier =
             modifier
-                .shimmer()
+                .then(if (shimmering) Modifier.shimmer() else Modifier)
                 .graphicsLayer(alpha = 0.99f)
                 .drawWithContent {
                     drawContent()

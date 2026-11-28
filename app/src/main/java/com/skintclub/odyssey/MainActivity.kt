@@ -1,5 +1,17 @@
 package com.skintclub.odyssey
 
+import androidx.compose.foundation.layout.height
+
+import androidx.compose.foundation.layout.Arrangement
+
+import androidx.compose.foundation.layout.Row
+
+import androidx.compose.foundation.layout.size
+
+import androidx.compose.material3.NavigationBarItem
+
+import androidx.compose.material3.NavigationBarDefaults
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ComponentName
@@ -44,9 +56,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.SearchBarDefaults
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -146,6 +156,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.material3.MotionScheme
+import androidx.compose.animation.SharedTransitionLayout
+import com.skintclub.odyssey.ui.utils.LocalSharedTransitionScope
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import com.skintclub.odyssey.constants.NavigationRailWidth
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,10 +173,33 @@ import com.skintclub.odyssey.ui.screens.odysseyContentRoute
 private const val NAV_ANIM_MS = 300
 
 /* Every screen opened from another (albums, episodes, playlists, stats, history, settings...)
- * shares one transition: it slides in a short way from the right while fading in, and going back
- * slides it out to the right while fading out. The screen underneath drifts the opposite way and
- * fades, so the two hand off. Switching tabs and stepping through the randomizer are the
- * exceptions, handled where the NavHost picks its transitions. */
+ * shares one Material 3 Expressive "Z axis" transition: the new screen grows into place from
+ * slightly smaller while fading in, and the one underneath grows a touch past full size as it
+ * fades away, so the new page reads as coming forward. Going back runs it in reverse. Motion
+ * uses the expressive springs rather than fixed-length tweens, so it settles naturally and
+ * follows a predictive back gesture smoothly. Switching tabs and stepping through the
+ * randomizer are the exceptions, handled where the NavHost picks its transitions. */
+private val navMotion = MotionScheme.expressive()
+
+private const val NAV_SCALE_BEHIND = 0.92f
+private const val NAV_SCALE_AHEAD = 1.04f
+
+private fun navEnter(): EnterTransition =
+    scaleIn(navMotion.defaultSpatialSpec(), initialScale = NAV_SCALE_BEHIND) + fadeIn(navMotion.defaultEffectsSpec())
+
+private fun navExit(): ExitTransition =
+    scaleOut(navMotion.defaultSpatialSpec(), targetScale = NAV_SCALE_AHEAD) + fadeOut(navMotion.fastEffectsSpec())
+
+private fun navPopEnter(): EnterTransition =
+    scaleIn(navMotion.defaultSpatialSpec(), initialScale = NAV_SCALE_AHEAD) + fadeIn(navMotion.defaultEffectsSpec())
+
+private fun navPopExit(): ExitTransition =
+    scaleOut(navMotion.defaultSpatialSpec(), targetScale = NAV_SCALE_BEHIND) + fadeOut(navMotion.fastEffectsSpec())
+
+/* The basic alternative (Settings > Appearance > "Expressive animations" off): the new screen
+ * slides in a short way from the right while fading in, and going back slides it out to the
+ * right while fading out. The screen underneath drifts the opposite way and fades, so the two
+ * hand off. */
 private const val NAV_FADE_OUT_MS = NAV_ANIM_MS * 2 / 5
 
 private fun navSlide() = tween<IntOffset>(NAV_ANIM_MS, easing = FastOutSlowInEasing)
@@ -167,13 +209,17 @@ private fun navFadeIn(): EnterTransition =
 
 private fun navFadeOut(): ExitTransition = fadeOut(tween(NAV_FADE_OUT_MS, easing = FastOutLinearInEasing))
 
-private fun navEnter(): EnterTransition = slideInHorizontally(navSlide()) { it / 4 } + navFadeIn()
+private fun navEnter(expressive: Boolean): EnterTransition =
+    if (expressive) navEnter() else slideInHorizontally(navSlide()) { it / 4 } + navFadeIn()
 
-private fun navExit(): ExitTransition = slideOutHorizontally(navSlide()) { -it / 8 } + navFadeOut()
+private fun navExit(expressive: Boolean): ExitTransition =
+    if (expressive) navExit() else slideOutHorizontally(navSlide()) { -it / 8 } + navFadeOut()
 
-private fun navPopEnter(): EnterTransition = slideInHorizontally(navSlide()) { -it / 8 } + navFadeIn()
+private fun navPopEnter(expressive: Boolean): EnterTransition =
+    if (expressive) navPopEnter() else slideInHorizontally(navSlide()) { -it / 8 } + navFadeIn()
 
-private fun navPopExit(): ExitTransition = slideOutHorizontally(navSlide()) { it / 4 } + navFadeOut()
+private fun navPopExit(expressive: Boolean): ExitTransition =
+    if (expressive) navPopExit() else slideOutHorizontally(navSlide()) { it / 4 } + navFadeOut()
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -392,7 +438,8 @@ class MainActivity : ComponentActivity() {
                     // The status bar strip (and the top bars that match it) take the bottom bar's
                     // tint on its tabs, so those screens' top and bottom match; everywhere else,
                     // the screens' own background, so the top reads as one surface with the page.
-                    val onBottomBarTab = navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }
+                    val onBottomBarTab = maxWidth < 600.dp && // no bottom bar beside the wide-window rail
+                        navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }
                     val topBarColor by animateColorAsState(
                         when {
                             useBlackBars -> Color.Black
@@ -403,29 +450,34 @@ class MainActivity : ComponentActivity() {
                         label = "topBarColor",
                     )
                     val fullNavigationBarHeight = if (compactNavigationBar) CompactNavigationBarHeight else NavigationBarHeight
+                    // Wide windows (tablets, unfolded foldables, most landscape phones) get a
+                    // navigation rail down the left edge instead of the floating bottom pill.
+                    val useNavigationRail = maxWidth >= 600.dp
+                    val railWidth = if (useNavigationRail) NavigationRailWidth else 0.dp
+                    val showBottomBar = shouldShowNavigationBar && !useNavigationRail
                     val navigationBarHeight by animateDpAsState(
-                        targetValue = if (shouldShowNavigationBar) fullNavigationBarHeight else 0.dp,
+                        targetValue = if (showBottomBar) fullNavigationBarHeight else 0.dp,
                         animationSpec = NavigationBarAnimationSpec,
                         label = "navigationBarHeight",
                     )
 
-                    val navigationBarGap = if (shouldShowNavigationBar) MiniPlayerNavigationBarSpacing else 0.dp
+                    val navigationBarGap = if (showBottomBar) MiniPlayerNavigationBarSpacing else 0.dp
 
                     val playerBottomSheetState =
                         rememberBottomSheetState(
                             dismissedBound = 0.dp,
                             collapsedBound =
                                 bottomInset +
-                                    (if (shouldShowNavigationBar) fullNavigationBarHeight else 0.dp) +
+                                    (if (showBottomBar) fullNavigationBarHeight else 0.dp) +
                                     navigationBarGap +
                                     MiniPlayerHeight,
                             expandedBound = maxHeight,
                         )
 
                     val playerAwareWindowInsets =
-                        remember(bottomInset, shouldShowNavigationBar, fullNavigationBarHeight, navigationBarGap, playerBottomSheetState.isDismissed) {
+                        remember(bottomInset, showBottomBar, fullNavigationBarHeight, navigationBarGap, playerBottomSheetState.isDismissed) {
                             var bottom = bottomInset
-                            if (shouldShowNavigationBar) bottom += fullNavigationBarHeight
+                            if (showBottomBar) bottom += fullNavigationBarHeight
                             if (!playerBottomSheetState.isDismissed) bottom += MiniPlayerHeight + navigationBarGap
                             windowsInsets
                                 .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
@@ -694,55 +746,64 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        NavHost(
-                            navController = navController,
-                            startDestination = Screens.Home.route,
-                            // Top-level tabs cross-fade; anything else slides in fully over the
-                            // previous screen, which drifts back a little underneath it. Going back
-                            // cross-fades.
-                            enterTransition = {
-                                if (isTabSwitch(topLevelScreens)) {
-                                    fadeIn(tween(NAV_ANIM_MS))
-                                } else if (isRandomizerStep()) {
-                                    slideInHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { it }
-                                } else {
-                                    navEnter()
-                                }
-                            },
-                            exitTransition = {
-                                if (isTabSwitch(topLevelScreens)) {
-                                    fadeOut(tween(NAV_ANIM_MS))
-                                } else if (isRandomizerStep()) {
-                                    slideOutHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { -it / 4 }
-                                } else {
-                                    navExit()
-                                }
-                            },
-                            popEnterTransition = {
-                                if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter()
-                            },
-                            popExitTransition = {
-                                if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit()
-                            },
-                            // The back gesture would otherwise use Navigation's default preview (the
-                            // screen shrinking), then jump to the pop transition on release.
-                            predictivePopEnterTransition = {
-                                if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter()
-                            },
-                            predictivePopExitTransition = {
-                                if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit()
-                            },
-                            modifier =
-                                Modifier
-                                    .nestedScroll(
-                                        if (navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }) {
-                                            searchBarScrollBehavior.nestedScrollConnection
+                        val expressiveNav by rememberPreference(ExpressiveNavAnimationsKey, defaultValue = true)
+
+                        // Lets artwork fly between screens (see Modifier.sharedArtwork). With
+                        // expressive animations off there's no scope, so covers don't fly and the
+                        // page just slides in with its cover already in place.
+                        SharedTransitionLayout(Modifier.padding(start = railWidth)) {
+                            CompositionLocalProvider(LocalSharedTransitionScope provides if (expressiveNav) this else null) {
+                                NavHost(
+                                    navController = navController,
+                                    startDestination = Screens.Home.route,
+                                    // Top-level tabs cross-fade; anything else slides in fully over the
+                                    // previous screen, which drifts back a little underneath it. Going back
+                                    // cross-fades.
+                                    enterTransition = {
+                                        if (isTabSwitch(topLevelScreens)) {
+                                            fadeIn(tween(NAV_ANIM_MS))
+                                        } else if (isRandomizerStep()) {
+                                            slideInHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { it }
                                         } else {
-                                            topAppBarScrollBehavior.nestedScrollConnection
-                                        },
-                                    ),
-                        ) {
-                            navigationBuilder(navController, topAppBarScrollBehavior, odysseyViewModel)
+                                            navEnter(expressiveNav)
+                                        }
+                                    },
+                                    exitTransition = {
+                                        if (isTabSwitch(topLevelScreens)) {
+                                            fadeOut(tween(NAV_ANIM_MS))
+                                        } else if (isRandomizerStep()) {
+                                            slideOutHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { -it / 4 }
+                                        } else {
+                                            navExit(expressiveNav)
+                                        }
+                                    },
+                                    popEnterTransition = {
+                                        if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter(expressiveNav)
+                                    },
+                                    popExitTransition = {
+                                        if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit(expressiveNav)
+                                    },
+                                    // The back gesture would otherwise use Navigation's default preview (the
+                                    // screen shrinking), then jump to the pop transition on release.
+                                    predictivePopEnterTransition = {
+                                        if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter(expressiveNav)
+                                    },
+                                    predictivePopExitTransition = {
+                                        if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit(expressiveNav)
+                                    },
+                                    modifier =
+                                        Modifier
+                                            .nestedScroll(
+                                                if (navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }) {
+                                                    searchBarScrollBehavior.nestedScrollConnection
+                                                } else {
+                                                    topAppBarScrollBehavior.nestedScrollConnection
+                                                },
+                                            ),
+                                ) {
+                                    navigationBuilder(navController, topAppBarScrollBehavior, odysseyViewModel)
+                                }
+                            }
                         }
 
                         // The random-episode button lives here, above NavHost, as a sibling
@@ -761,6 +822,14 @@ class MainActivity : ComponentActivity() {
                         val canRandomize by remember { ClubClient(this@MainActivity).isLoggedInFlow() }
                             .collectAsState(initial = true)
 
+                        val fabBottom = with(LocalDensity.current) {
+                            playerAwareWindowInsets.getBottom(this).toDp()
+                        }
+                        val animatedFabBottom by animateDpAsState(
+                            fabBottom,
+                            tween(NAV_ANIM_MS, easing = FastOutSlowInEasing),
+                            label = "randomizerFabBottom",
+                        )
                         AnimatedVisibility(
                             visible = canRandomize && (
                                 navBackStackEntry?.destination?.route == Screens.Home.route ||
@@ -798,8 +867,11 @@ class MainActivity : ComponentActivity() {
                                         openRandomizerPick(albumName to episodeIndex)
                                     }
                                 },
+                                // Slides up and down as the bottom bar and mini player come and go
+                                // (Home has the bar, Albums and episode pages don't) instead of
+                                // jumping straight to its new height.
                                 modifier = Modifier
-                                    .windowInsetsPadding(playerAwareWindowInsets.only(WindowInsetsSides.Bottom))
+                                    .padding(bottom = animatedFabBottom)
                                     .padding(16.dp),
                             ) {
                                 Icon(
@@ -835,6 +907,7 @@ class MainActivity : ComponentActivity() {
                             visible = active,
                             enter = fadeIn(),
                             exit = fadeOut(),
+                            modifier = Modifier.padding(start = railWidth),
                         ) {
                             SearchBar(
                                 query = query,
@@ -911,6 +984,66 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        val isHomeSelected =
+                            navBackStackEntry?.destination?.hierarchy?.any { it.route == Screens.Home.route } == true
+                        val isPlaylistsSelected =
+                            navBackStackEntry?.destination?.hierarchy?.any { it.route == Screens.Playlists.route } == true
+                        val navigateHome = {
+                            if (!isHomeSelected) {
+                                navController.navigate(Screens.Home.route) {
+                                    popUpTo(navController.graph.startDestinationId) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        }
+                        val navigatePlaylists = {
+                            if (!isPlaylistsSelected) {
+                                navController.navigate(Screens.Playlists.route) {
+                                    popUpTo(navController.graph.startDestinationId) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        }
+                        val activateSearch = { onActiveChange(true) }
+
+                        if (useNavigationRail) {
+                            WideNavigationRail(
+                                modifier = Modifier.width(NavigationRailWidth),
+                                colors =
+                                    WideNavigationRailDefaults.colors(
+                                        containerColor = if (useBlackBars) Color.Black else MaterialTheme.colorScheme.surface,
+                                    ),
+                            ) {
+                                WideNavigationRailItem(
+                                    railExpanded = false,
+                                    selected = isHomeSelected,
+                                    onClick = navigateHome,
+                                    icon = { Icon(painterResource(R.drawable.home), null) },
+                                    label = { Text(stringResource(R.string.home)) },
+                                )
+                                WideNavigationRailItem(
+                                    railExpanded = false,
+                                    selected = active,
+                                    onClick = activateSearch,
+                                    icon = { Icon(painterResource(R.drawable.search), null) },
+                                    label = { Text(stringResource(R.string.search)) },
+                                )
+                                WideNavigationRailItem(
+                                    railExpanded = false,
+                                    selected = isPlaylistsSelected,
+                                    onClick = navigatePlaylists,
+                                    icon = { Icon(painterResource(R.drawable.queue_music), null) },
+                                    label = { Text(stringResource(R.string.filter_library)) },
+                                )
+                            }
+                        }
+
                         BottomSheetPlayer(
                             state = playerBottomSheetState,
                             navController = navController,
@@ -946,34 +1079,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                         ) {
-                            val isHomeSelected =
-                                navBackStackEntry?.destination?.hierarchy?.any { it.route == Screens.Home.route } == true
-                            val isPlaylistsSelected =
-                                navBackStackEntry?.destination?.hierarchy?.any { it.route == Screens.Playlists.route } == true
-                            val navigateHome = {
-                                if (!isHomeSelected) {
-                                    navController.navigate(Screens.Home.route) {
-                                        popUpTo(navController.graph.startDestinationId) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            }
-                            val navigatePlaylists = {
-                                if (!isPlaylistsSelected) {
-                                    navController.navigate(Screens.Playlists.route) {
-                                        popUpTo(navController.graph.startDestinationId) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            }
-                            val activateSearch = { onActiveChange(true) }
-
                             Row(
                                 modifier =
                                     Modifier
@@ -1002,48 +1107,23 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     NavigationBarItem(
                                         selected = isHomeSelected,
-                                        icon = {
-                                            Icon(
-                                                painter = painterResource(R.drawable.home),
-                                                contentDescription = null,
-                                            )
-                                        },
+                                        icon = { Icon(painter = painterResource(R.drawable.home), contentDescription = null) },
                                         label = {
-                                            Text(
-                                                text = stringResource(R.string.home),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Text(text = stringResource(R.string.home), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         },
                                         onClick = navigateHome,
                                     )
-
                                     NavigationBarItem(
                                         selected = active,
-                                        icon = {
-                                            Icon(
-                                                painter = painterResource(R.drawable.search),
-                                                contentDescription = null,
-                                            )
-                                        },
+                                        icon = { Icon(painter = painterResource(R.drawable.search), contentDescription = null) },
                                         label = {
-                                            Text(
-                                                text = stringResource(R.string.search),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Text(text = stringResource(R.string.search), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         },
                                         onClick = activateSearch,
                                     )
-
                                     NavigationBarItem(
                                         selected = isPlaylistsSelected,
-                                        icon = {
-                                            Icon(
-                                                painter = painterResource(R.drawable.queue_music),
-                                                contentDescription = null,
-                                            )
-                                        },
+                                        icon = { Icon(painter = painterResource(R.drawable.queue_music), contentDescription = null) },
                                         label = {
                                             Text(
                                                 text = stringResource(R.string.filter_library),

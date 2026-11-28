@@ -1,5 +1,10 @@
 package com.skintclub.odyssey.ui.screens
 
+import com.skintclub.odyssey.ui.component.shimmer.LoadingCrossfade
+import com.skintclub.odyssey.ui.component.shimmer.CategoryTilesPlaceholder
+import com.skintclub.odyssey.ui.utils.claimsSharedArtwork
+import com.skintclub.odyssey.ui.utils.coverThumbCacheKey
+import com.skintclub.odyssey.ui.utils.sharedTileArtwork
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -99,7 +104,7 @@ fun HomeScreen(
         onRefresh = { if (isLoggedIn == false) freeRadio.refresh() else viewModel.refresh() },
         state = pullRefreshState,
         indicator = {
-            PullToRefreshDefaults.Indicator(
+            PullToRefreshDefaults.LoadingIndicator(
                 state = pullRefreshState,
                 isRefreshing = isRefreshing,
                 // Just below the app bar - which sits below the status bar, so it's the same
@@ -134,26 +139,38 @@ fun HomeScreen(
                     .fillMaxSize()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
             )
-        } else LazyColumn(
-            // Each tile pads itself 8dp top and bottom (16dp between tiles), so the extra 8dp
-            // here gives the first and last tiles the same 16dp from the bars.
-            contentPadding = LocalPlayerAwareWindowInsets.current
-                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
-                .add(WindowInsets(top = 8.dp, bottom = 8.dp))
-                .asPaddingValues(),
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-        ) {
-            items(
-                items = categories,
-                key = { it.route },
-            ) { category ->
-                CategoryTile(
-                    category = category,
-                    onClick = { navController.navigate(category.route) },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        } else LoadingCrossfade(
+            // A first load with nothing cached: show the tiles' shapes until they arrive.
+            loading = categories.isEmpty() && isClubRefreshing,
+            placeholder = {
+                CategoryTilesPlaceholder(
+                    contentPadding = LocalPlayerAwareWindowInsets.current
+                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
+                        .asPaddingValues(),
                 )
+            },
+        ) {
+        LazyColumn(
+                // Each tile pads itself 8dp top and bottom (16dp between tiles), so the extra 8dp
+                // here gives the first and last tiles the same 16dp from the bars.
+                contentPadding = LocalPlayerAwareWindowInsets.current
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
+                    .add(WindowInsets(top = 8.dp, bottom = 8.dp))
+                    .asPaddingValues(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+            ) {
+                items(
+                    items = categories,
+                    key = { it.route },
+                ) { category ->
+                    CategoryTile(
+                        category = category,
+                        onClick = { navController.navigate(category.route) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -366,8 +383,11 @@ fun CoverGridTile(
     connectedSquare: Boolean = false,
     icon: (@Composable () -> Unit)? = null,
     iconBackgroundColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    /** Shared-element key, so the cover flies into the page this tile opens. */
+    sharedKey: String? = null,
 ) {
     val context = LocalContext.current
+    val tileModifier = modifier.claimsSharedArtwork(sharedKey)
 
     // A 2-column grid can show 100+ of these at once as you scroll. Decoding
     // each cover at the tile's on-screen size (400-500px on a dense display)
@@ -379,6 +399,7 @@ fun CoverGridTile(
         ImageRequest.Builder(context)
             .data(thumbnailUrl)
             .size(320, 320)
+            .apply { if (thumbnailUrl != null) memoryCacheKey(coverThumbCacheKey(thumbnailUrl)) }
             .crossfade(false)
             .build()
     }
@@ -397,7 +418,7 @@ fun CoverGridTile(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = modifier,
+                modifier = Modifier.sharedTileArtwork(sharedKey).then(modifier),
             )
         }
     }
@@ -406,7 +427,7 @@ fun CoverGridTile(
         // Edge-to-edge: no gap between tiles and no rounded corners, so the covers
         // form one unbroken grid of squares. There's no room below the image for
         // the label in that layout, so it's scrimmed onto the bottom of the cover.
-        Box(modifier = modifier.aspectRatio(1f)) {
+        Box(modifier = tileModifier.aspectRatio(1f)) {
             Cover(modifier = Modifier.fillMaxSize())
 
             Box(
@@ -440,7 +461,7 @@ fun CoverGridTile(
             }
         }
     } else {
-        Column(modifier = modifier.padding(12.dp)) {
+        Column(modifier = tileModifier.padding(12.dp)) {
             Cover(
                 modifier = Modifier
                     .fillMaxWidth()

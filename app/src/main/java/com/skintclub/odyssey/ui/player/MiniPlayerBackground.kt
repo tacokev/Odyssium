@@ -22,7 +22,7 @@ import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.skintclub.odyssey.constants.DarkModeKey
-import com.skintclub.odyssey.constants.PlayerBackgroundStyle
+import com.skintclub.odyssey.constants.MiniPlayerBackgroundStyle
 import com.skintclub.odyssey.models.MediaMetadata
 import com.skintclub.odyssey.ui.screens.settings.DarkMode
 import com.skintclub.odyssey.ui.theme.extractGradientColors
@@ -31,21 +31,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Extracts a per-song gradient palette for [PlayerBackgroundStyle.GRADIENT] mini player
+ * Extracts a per-song gradient palette for [MiniPlayerBackgroundStyle.GRADIENT] mini player
  * backgrounds, mirroring the extraction the full player already does.
  */
 @Composable
 fun rememberMiniPlayerGradientColors(
     mediaMetadata: MediaMetadata?,
-    style: PlayerBackgroundStyle,
+    style: MiniPlayerBackgroundStyle,
 ): List<Color> {
     val context = LocalContext.current
     val isSystemInDarkTheme = isSystemInDarkTheme()
     val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
     var gradientColors by remember { mutableStateOf<List<Color>>(emptyList()) }
+    val artworkUrl = miniPlayerArtworkUrl(mediaMetadata)
 
-    LaunchedEffect(mediaMetadata?.id, style, darkTheme, isSystemInDarkTheme) {
-        if (style == PlayerBackgroundStyle.GRADIENT) {
+    LaunchedEffect(artworkUrl, style, darkTheme, isSystemInDarkTheme) {
+        if (style == MiniPlayerBackgroundStyle.GRADIENT) {
             withContext(Dispatchers.IO) {
                 val result =
                     (
@@ -53,7 +54,7 @@ fun rememberMiniPlayerGradientColors(
                             .execute(
                                 ImageRequest
                                     .Builder(context)
-                                    .data(mediaMetadata?.thumbnailUrl)
+                                    .data(artworkUrl)
                                     .allowHardware(false)
                                     .build(),
                             ).drawable as? BitmapDrawable
@@ -72,17 +73,17 @@ fun rememberMiniPlayerGradientColors(
 
 /**
  * Draws the selected mini player background style behind the pill's content. No-op for
- * [PlayerBackgroundStyle.DEFAULT] — the pill's own flat surface color shows through.
+ * [MiniPlayerBackgroundStyle.DEFAULT] — the pill's own flat surface color shows through.
  */
 @Composable
 fun MiniPlayerBackgroundLayer(
-    style: PlayerBackgroundStyle,
+    style: MiniPlayerBackgroundStyle,
     mediaMetadata: MediaMetadata?,
     gradientColors: List<Color>,
     modifier: Modifier = Modifier,
 ) {
     when (style) {
-        PlayerBackgroundStyle.GRADIENT -> {
+        MiniPlayerBackgroundStyle.GRADIENT -> {
             if (gradientColors.size >= 2) {
                 Box(
                     modifier =
@@ -94,10 +95,10 @@ fun MiniPlayerBackgroundLayer(
         }
         // Apple Music's full multi-layer treatment is reserved for the fullscreen player;
         // at pill size a blurred crop reads the same and keeps this option non-broken here.
-        PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.APPLE_MUSIC -> {
+        MiniPlayerBackgroundStyle.BLUR -> {
             Box(modifier = modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = mediaMetadata?.thumbnailUrl,
+                    model = miniPlayerArtworkUrl(mediaMetadata),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier =
@@ -113,6 +114,6 @@ fun MiniPlayerBackgroundLayer(
                 )
             }
         }
-        PlayerBackgroundStyle.DEFAULT -> {}
+        MiniPlayerBackgroundStyle.DEFAULT -> {}
     }
 }

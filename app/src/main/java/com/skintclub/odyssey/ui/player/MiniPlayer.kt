@@ -27,6 +27,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -60,15 +61,32 @@ fun MiniPlayer(
     viewModel: OdysseyViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val miniPlayerStyle by rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.DEFAULT)
+    val miniPlayerStyle by rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.EXPRESSIVE)
+    val playerConnection = LocalPlayerConnection.current ?: return
+    val currentMetadata by playerConnection.mediaMetadata.collectAsState()
+    // Every style below shows the same cover as the expanded player.
+    val artworkUrl = rememberPlayerArtworkUrl(viewModel, currentMetadata)
 
+    CompositionLocalProvider(LocalPlayerArtworkUrl provides artworkUrl) {
+        MiniPlayerStyled(miniPlayerStyle, positionProvider, durationProvider, viewModel, modifier)
+    }
+}
+
+@Composable
+private fun MiniPlayerStyled(
+    miniPlayerStyle: MiniPlayerStyle,
+    positionProvider: () -> Long,
+    durationProvider: () -> Long,
+    viewModel: OdysseyViewModel,
+    modifier: Modifier,
+) {
     when (miniPlayerStyle) {
+        MiniPlayerStyle.EXPRESSIVE ->
+            ExpressiveMiniPlayer(positionProvider = positionProvider, durationProvider = durationProvider, modifier = modifier)
         MiniPlayerStyle.DEFAULT ->
             DefaultMiniPlayer(positionProvider = positionProvider, durationProvider = durationProvider, modifier = modifier)
         MiniPlayerStyle.MODERN ->
             ModernMiniPlayer(positionProvider = positionProvider, durationProvider = durationProvider, viewModel = viewModel, modifier = modifier)
-        MiniPlayerStyle.APPLE ->
-            AppleMiniPlayer(positionProvider = positionProvider, durationProvider = durationProvider, modifier = modifier)
     }
 }
 
@@ -169,7 +187,7 @@ fun MiniMediaInfo(
     ) {
         Box(modifier = Modifier.padding(6.dp)) {
             AsyncImage(
-                model = mediaMetadata.thumbnailUrl,
+                model = miniPlayerArtworkUrl(mediaMetadata),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier =

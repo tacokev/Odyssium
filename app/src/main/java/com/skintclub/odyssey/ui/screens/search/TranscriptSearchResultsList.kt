@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,7 +93,7 @@ fun TranscriptSearchResultsList(
                 .padding(32.dp),
         ) {
             Text("Getting transcripts ready to search…", style = MaterialTheme.typography.bodyMedium)
-            LinearProgressIndicator(
+            LinearWavyProgressIndicator(
                 progress = { if (s.total == 0) 0f else s.done.toFloat() / s.total },
                 modifier = Modifier.fillMaxWidth(),
             )

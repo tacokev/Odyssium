@@ -7,6 +7,8 @@ import androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC
 import com.skintclub.odyssey.constants.ClubAudioLoadMode
 import com.skintclub.odyssey.constants.ClubAudioLoadModeKey
 import com.skintclub.odyssey.constants.ShowEpisodeNumberKey
+import com.skintclub.odyssey.constants.PlayerEpisodeCoverKey
+import android.os.Bundle
 import com.skintclub.odyssey.extensions.toEnum
 import com.skintclub.odyssey.models.MediaMetadata
 import com.skintclub.odyssey.playback.ODYSSEY_MEDIA_HOST
@@ -138,6 +140,15 @@ const val ODYSSEY_CONTENT_URI_SCHEME = "odyssey-content"
  * [com.skintclub.odyssey.club.AIOClient.fetchRadioDownloadUrl]. */
 const val ODYSSEY_RADIO_URI_SCHEME = "odyssey-radio"
 
+/** The album's and the episode's own cover, kept in a queued item's media metadata extras so the
+ * notification's artwork can follow Settings > Player style > "Episode cover" (see MusicService). */
+const val EXTRA_ALBUM_ARTWORK = "odyssey_album_artwork"
+const val EXTRA_EPISODE_ARTWORK = "odyssey_episode_artwork"
+
+/** The artwork a queued item should carry for the "Episode cover" setting. */
+fun chosenArtwork(albumArtwork: String?, episodeArtwork: String?, useEpisodeCover: Boolean): String? =
+    if (useEpisodeCover) episodeArtwork ?: albumArtwork else albumArtwork
+
 /** Set (to true) on the episode map of a free radio episode, which plays without logging in. */
 const val FREE_RADIO_EPISODE_KEY = "free_radio"
 
@@ -166,6 +177,9 @@ fun odysseyEpisodeToMediaItem(
         }
 
     val metadata = odysseyEpisodeToMediaMetadata(context, episode)
+    // image_medium is the episode's own cover; image_large (thumbnailUrl) is its album's.
+    val episodeArtwork = (episode["image_medium"] as? String)?.takeIf { it.isNotBlank() && it != metadata.thumbnailUrl }
+    val artwork = chosenArtwork(metadata.thumbnailUrl, episodeArtwork, context.dataStore.get(PlayerEpisodeCoverKey, false))
 
     return MediaItem.Builder()
         .setMediaId(metadata.id)
@@ -176,7 +190,13 @@ fun odysseyEpisodeToMediaItem(
             androidx.media3.common.MediaMetadata.Builder()
                 .setTitle(metadata.title)
                 .setArtist(metadata.artists.joinToString { it.name })
-                .setArtworkUri(metadata.thumbnailUrl?.let { Uri.parse(it) })
+                .setArtworkUri(artwork?.let { Uri.parse(it) })
+                .setExtras(
+                    Bundle().apply {
+                        putString(EXTRA_ALBUM_ARTWORK, metadata.thumbnailUrl)
+                        episodeArtwork?.let { putString(EXTRA_EPISODE_ARTWORK, it) }
+                    },
+                )
                 .setAlbumTitle(metadata.album?.title)
                 .setDescription(metadata.description)
                 .setMediaType(MEDIA_TYPE_MUSIC)

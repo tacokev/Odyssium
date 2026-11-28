@@ -1,5 +1,6 @@
 package com.skintclub.odyssey.ui.screens
 
+import com.skintclub.odyssey.ui.component.shimmer.ListPlaceholder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -103,7 +105,7 @@ fun FreeRadioHome(
                     modifier = Modifier.padding(16.dp),
                 ) {
                     when {
-                        isRefreshing -> CircularProgressIndicator()
+                        isRefreshing -> ListPlaceholder(count = 4)
                         refreshError != null -> {
                             Text("Couldn't load this week's episodes. Check your connection.")
                             TextButton(onClick = freeRadio::refresh) { Text("Try again") }

@@ -14,6 +14,8 @@ const val CONTENT_TYPE_PLAYLIST = 5
 
 val NavigationBarHeight = 80.dp
 val CompactNavigationBarHeight = 56.dp
+/** Collapsed width of the wide-screen navigation rail. */
+val NavigationRailWidth = 96.dp
 val MiniPlayerHeight = 64.dp
 val MiniPlayerNavigationBarSpacing = 8.dp
 val QueuePeekHeight = 64.dp
@@ -27,7 +29,7 @@ val SmallGridThumbnailHeight = 104.dp
 val GridThumbnailHeight = 128.dp
 val AlbumThumbnailSize = 144.dp
 
-val ThumbnailCornerRadius = 6.dp
+val ThumbnailCornerRadius = 12.dp
 
 val PlayerHorizontalPadding = 32.dp
 

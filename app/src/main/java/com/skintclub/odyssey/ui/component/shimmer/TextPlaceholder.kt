@@ -2,6 +2,7 @@ package com.skintclub.odyssey.ui.component.shimmer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,7 +23,7 @@ fun TextPlaceholder(
         modifier =
             modifier
                 .padding(vertical = 4.dp)
-                .background(MaterialTheme.colorScheme.onSurface)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
                 .fillMaxWidth(remember { 0.25f + Random.nextFloat() * 0.5f })
                 .height(height),
     )

@@ -2,6 +2,10 @@
 
 package com.skintclub.odyssey.ui.component
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -71,12 +75,20 @@ fun IconButton(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable () -> Unit,
 ) {
+    // Expressive press feedback: the circle squeezes toward a squircle while held, matching
+    // Material 3's IconButtonDefaults.shapes() on the stock buttons.
+    val pressed by interactionSource.collectIsPressedAsState()
+    val cornerPercent by animateIntAsState(
+        if (pressed) 30 else 50,
+        MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "iconButtonCorner",
+    )
     Box(
         modifier =
             modifier
                 .minimumInteractiveComponentSize()
                 .size(IconButtonStateLayerSize)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(cornerPercent))
                 .background(color = colors.containerColor(enabled))
                 .combinedClickable(
                     onClick = onClick,
@@ -85,10 +97,7 @@ fun IconButton(
                     role = Role.Button,
                     interactionSource = interactionSource,
                     indication =
-                        ripple(
-                            bounded = false,
-                            radius = IconButtonStateLayerSize / 2,
-                        ),
+                        ripple(bounded = true),
                 ),
         contentAlignment = Alignment.Center,
     ) {

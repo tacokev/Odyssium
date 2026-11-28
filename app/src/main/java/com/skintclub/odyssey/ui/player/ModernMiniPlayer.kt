@@ -58,7 +58,7 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.constants.DarkModeKey
 import com.skintclub.odyssey.constants.MiniPlayerBackgroundStyleKey
 import com.skintclub.odyssey.constants.MiniPlayerHeight
-import com.skintclub.odyssey.constants.PlayerBackgroundStyle
+import com.skintclub.odyssey.constants.MiniPlayerBackgroundStyle
 import com.skintclub.odyssey.constants.PureBlackMiniPlayerKey
 import com.skintclub.odyssey.constants.SwipeThumbnailKey
 import com.skintclub.odyssey.extensions.togglePlayPause
@@ -90,7 +90,7 @@ fun ModernMiniPlayer(
             if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
         }
     val pureBlack by rememberPreference(PureBlackMiniPlayerKey, defaultValue = false)
-    val miniPlayerBackground by rememberEnumPreference(MiniPlayerBackgroundStyleKey, defaultValue = PlayerBackgroundStyle.DEFAULT)
+    val miniPlayerBackground by rememberEnumPreference(MiniPlayerBackgroundStyleKey, defaultValue = MiniPlayerBackgroundStyle.DEFAULT)
 
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val playbackState by playerConnection.playbackState.collectAsState()
@@ -108,7 +108,7 @@ fun ModernMiniPlayer(
     // margin blends into the backdrop instead of showing a mismatched panel.
     val backgroundColor =
         if (pureBlack && useDarkTheme) Color.Black else MaterialTheme.colorScheme.surfaceContainer
-    val isDynamicBackground = miniPlayerBackground != PlayerBackgroundStyle.DEFAULT
+    val isDynamicBackground = miniPlayerBackground != MiniPlayerBackgroundStyle.DEFAULT
     val primaryColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.primary
     val outlineColor = if (isDynamicBackground) Color.White.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline
     val onSurfaceColor = if (isDynamicBackground) Color.White else MaterialTheme.colorScheme.onSurface
@@ -218,7 +218,7 @@ fun ModernMiniPlayer(
                     ) {
                         mediaMetadata?.let { metadata ->
                             AsyncImage(
-                                model = metadata.thumbnailUrl,
+                                model = miniPlayerArtworkUrl(metadata),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier =

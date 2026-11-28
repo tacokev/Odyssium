@@ -130,7 +130,7 @@ fun Lyrics(
     var isSeeking by remember {
         mutableStateOf(false)
     }
-    val playerBackground by rememberEnumPreference(key = PlayerBackgroundStyleKey, defaultValue = PlayerBackgroundStyle.DEFAULT)
+    val playerBackground by rememberEnumPreference(key = PlayerBackgroundStyleKey, defaultValue = PlayerBackgroundStyle.SOLID)
 
     LaunchedEffect(lyrics) {
         if (lyrics.isNullOrEmpty() || !lyrics.startsWith("[")) {
@@ -172,7 +172,7 @@ fun Lyrics(
 
     val currentLine =
         when (playerBackground) {
-            PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.primary
+            PlayerBackgroundStyle.SOLID -> MaterialTheme.colorScheme.primary
             else ->
                 if (changeColor) {
                     color
@@ -183,7 +183,7 @@ fun Lyrics(
 
     val outLines =
         when (playerBackground) {
-            PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.secondary
+            PlayerBackgroundStyle.SOLID -> MaterialTheme.colorScheme.secondary
             else ->
                 if (changeColor) {
                     MaterialTheme.colorScheme.onSurface

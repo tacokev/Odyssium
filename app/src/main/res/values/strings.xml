@@ -14,6 +14,9 @@
 
     <!-- Home -->
     <string name="history">History</string>
+    <string name="expressive_animations">Expressive animations</string>
+    <string name="expressive_animations_on">Pages grow into place and covers fly into them</string>
+    <string name="expressive_animations_off">Pages slide in from the side</string>
     <string name="stats">Stats</string>
     <string name="stats_empty">Play something and your listening stats will show up here</string>
     <string name="stats_total_listening">Total listening</string>
@@ -33,6 +36,18 @@
     <string name="stats_favorite_day">Favorite day</string>
     <string name="stats_favorite_time">Favorite time</string>
     <string name="stats_top_episodes">Top episodes</string>
+    <string name="stats_listened_for">You\'ve listened for</string>
+    <string name="stats_in_this_app_detail">%s of it in this app</string>
+    <string name="stats_last_seven_days">Last 7 days</string>
+    <string name="stats_week_month_summary">%1$s this week · %2$s this month</string>
+    <string name="stats_streak_hint">Days in a row with some listening. Listen today to keep it going.</string>
+    <string name="stats_streak_alive">Listened today</string>
+    <string name="stats_habits">Your listening</string>
+    <string name="stats_daily_average_hint">On the days you listened</string>
+    <string name="stats_longest_session_hint">The longest single play</string>
+    <string name="stats_favorite_day_hint">The day you listen to the most</string>
+    <string name="stats_favorite_time_hint">The hour you listen in the most</string>
+    <string name="stats_top_episodes_hint">Ranked by time listened</string>
     <string name="mood_and_genres">Mood and Genres</string>
     <string name="account">Account</string>
     <string name="quick_picks">Quick picks</string>
@@ -237,6 +252,7 @@
     <string name="lyrics_not_found">Lyrics not found</string>
     <string name="no_description_available">No description available.</string>
     <string name="sleep_timer">Sleep timer</string>
+    <string name="more_options">More options</string>
     <string name="end_of_episode">End of episode</string>
     <plurals name="minute">
         <item quantity="one">1 minute</item>
@@ -275,8 +291,9 @@
     <string name="dark_theme_follow_system">Follow system</string>
     <string name="player_background_style">Player background style</string>
     <string name="mini_player_style">Mini player style</string>
-    <string name="apple_music">Apple Music</string>
     <string name="modern">Modern</string>
+    <string name="expressive">Expressive</string>
+    <string name="classic">Classic</string>
     <string name="mini_player_background_style">Mini player background style</string>
     <string name="pure_black_mini_player">Pure black mini player</string>
     <string name="player_style">Player style</string>
@@ -306,6 +323,8 @@
     <string name="player_slider_style">Player slider style</string>
     <string name="default_">Default</string>
     <string name="squiggly">Squiggly</string>
+    <string name="wavy">Wavy</string>
+    <string name="slider_style">Seek bar style</string>
     <string name="misc">Misc</string>
     <string name="default_open_tab">Default open tab</string>
 
@@ -344,6 +363,7 @@
     <string name="auto_skip_next_on_error_desc">Ensure your continuous playback experience</string>
     <string name="stop_music_on_task_clear">Stop music on task clear</string>
     <string name="seek_buttons">Seek buttons</string>
+    <string name="seek_off">Off</string>
     <string name="seek_ten">10s back / 10s forward</string>
     <string name="seek_thirty">30s back / 30s forward</string>
     <string name="seek_back_ten_forward_thirty">10s back / 30s forward</string>

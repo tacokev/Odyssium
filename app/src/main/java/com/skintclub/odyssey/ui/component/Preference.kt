@@ -1,6 +1,14 @@
 package com.skintclub.odyssey.ui.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +39,56 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.skintclub.odyssey.R
 
+/** True inside a [PreferenceGroup], where each entry draws itself as a tile of the group. */
+val LocalInPreferenceGroup = staticCompositionLocalOf { false }
+
+private val GroupOuterShape = RoundedCornerShape(24.dp)
+private val GroupTileShape = RoundedCornerShape(4.dp)
+private val GroupTileGap = 2.dp
+
+/**
+ * A Material 3 Expressive settings section: its entries become separate tonal tiles, joined by
+ * hairline gaps, inside one shape with large outer corners (so the first and last tiles round
+ * off and the ones between stay nearly square). Optional [title] labels the section.
+ */
+@Composable
+fun PreferenceGroup(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (title != null) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+            )
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(GroupTileGap),
+            modifier = Modifier.fillMaxWidth().clip(GroupOuterShape),
+        ) {
+            CompositionLocalProvider(LocalInPreferenceGroup provides true) {
+                content()
+            }
+        }
+    }
+}
+
+/** Gives custom (non-[PreferenceEntry]) content inside a [PreferenceGroup] the same tile look. */
+@Composable
+fun Modifier.preferenceTile(): Modifier =
+    if (LocalInPreferenceGroup.current) {
+        this
+            .fillMaxWidth()
+            .clip(GroupTileShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    } else {
+        this
+    }
+
 @Composable
 fun PreferenceEntry(
     modifier: Modifier = Modifier,
@@ -47,6 +105,7 @@ fun PreferenceEntry(
         modifier =
             modifier
                 .fillMaxWidth()
+                .preferenceTile()
                 .clickable(
                     enabled = isEnabled && onClick != null,
                     onClick = onClick ?: {},
@@ -188,9 +247,10 @@ fun SwitchPreference(
         description = description,
         icon = icon,
         trailingContent = {
-            Switch(
+            ExpressiveSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                enabled = isEnabled,
             )
         },
         onClick = { onCheckedChange(!checked) },
@@ -247,5 +307,28 @@ fun PreferenceGroupTitle(
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier.padding(16.dp),
+    )
+}
+
+/** Material 3 Expressive switch: the thumb carries a check when on and a cross when off. */
+@Composable
+fun ExpressiveSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier,
+        thumbContent = {
+            Icon(
+                painter = painterResource(if (checked) R.drawable.done else R.drawable.close),
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize),
+            )
+        },
     )
 }

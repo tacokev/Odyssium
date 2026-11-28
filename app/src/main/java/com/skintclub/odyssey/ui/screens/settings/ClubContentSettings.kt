@@ -1,5 +1,10 @@
 package com.skintclub.odyssey.ui.screens.settings
 
+import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
+import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
+import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.navigation.NavController
+import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.constants.ClubAudioLoadMode
@@ -50,6 +56,7 @@ fun ClubContentSettings(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
+    val largeTopBar = rememberLargeTopBarScrollBehavior()
     val (audioLoadMode, onAudioLoadModeChange) = rememberEnumPreference(ClubAudioLoadModeKey, defaultValue = ClubAudioLoadMode.SIGNED_COOKIE)
     val (showEpisodeNumber, onShowEpisodeNumberChange) = rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
     val (transcriptsEnabled, onTranscriptsEnabledChange) = rememberPreference(TranscriptsEnabledKey, defaultValue = false)
@@ -79,65 +86,69 @@ fun ClubContentSettings(
     Column(
         Modifier
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .nestedScroll(largeTopBar.nestedScrollConnection)
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)))
-
-        EnumListPreference(
-            title = { Text("Load audio from:") },
-            icon = { Icon(painterResource(R.drawable.play), null) },
-            selectedValue = audioLoadMode,
-            valueText = {
-                when (it) {
-                    ClubAudioLoadMode.SIGNED_COOKIE -> "Signed cookie - Fast but unstable"
-                    ClubAudioLoadMode.CONTENT_REQUEST -> "Content request - Slow but stable"
-                }
-            },
-            onValueSelected = onAudioLoadModeChange,
-        )
-        SwitchPreference(
-            title = { Text("Show episode number") },
-            description = "Use the episode's numbered short title (e.g. \"#571: For Better or for Worse\") instead of its plain name, everywhere an episode title is shown - including the randomizer.",
-            checked = showEpisodeNumber,
-            onCheckedChange = onShowEpisodeNumberChange,
-        )
-
-        PreferenceGroupTitle(title = "Transcriptions")
-        SwitchPreference(
-            title = { Text("Transcriptions") },
-            description = "Show what's being said, and who's saying it, in place of the cover art in the player. Turn it on from the player's menu.",
-            icon = { Icon(painterResource(R.drawable.lyrics), null) },
-            checked = transcriptsEnabled,
-            onCheckedChange = onTranscriptsEnabledChange,
-        )
-        if (transcriptsEnabled) {
-            val count = transcriptEntries?.size
-            PreferenceEntry(
-                title = { Text(if (count != null && count > 0) "Replace transcriptions file" else "Import transcriptions file") },
-                description = when {
-                    importing -> "Importing…"
-                    count == null -> "Loading…"
-                    count == 0 -> "Pick the transcripts .zip file (e.g. aio_transcripts.zip)."
-                    else -> "Transcriptions for $count episodes."
+        Spacer(Modifier.height(LargeTopBarExtraHeight))
+        PreferenceGroup {
+            EnumListPreference(
+                title = { Text("Load audio from:") },
+                icon = { Icon(painterResource(R.drawable.play), null) },
+                selectedValue = audioLoadMode,
+                valueText = {
+                    when (it) {
+                        ClubAudioLoadMode.SIGNED_COOKIE -> "Signed cookie - Fast but unstable"
+                        ClubAudioLoadMode.CONTENT_REQUEST -> "Content request - Slow but stable"
+                    }
                 },
-                icon = { Icon(painterResource(R.drawable.library_add), null) },
-                isEnabled = !importing,
-                onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                onValueSelected = onAudioLoadModeChange,
             )
-            if (count != null && count > 0) {
+            SwitchPreference(
+                title = { Text("Show episode number") },
+                description = "Use the episode's numbered short title (e.g. \"#571: For Better or for Worse\") instead of its plain name, everywhere an episode title is shown - including the randomizer.",
+                checked = showEpisodeNumber,
+                onCheckedChange = onShowEpisodeNumberChange,
+            )
+        }
+        PreferenceGroup(title = "Transcriptions") {
+            SwitchPreference(
+                title = { Text("Transcriptions") },
+                description = "Show what's being said, and who's saying it, in place of the cover art in the player. Turn it on from the player's menu.",
+                icon = { Icon(painterResource(R.drawable.lyrics), null) },
+                checked = transcriptsEnabled,
+                onCheckedChange = onTranscriptsEnabledChange,
+            )
+            if (transcriptsEnabled) {
+                val count = transcriptEntries?.size
                 PreferenceEntry(
-                    title = { Text("Remove transcriptions") },
-                    description = "Delete the imported file from this device.",
-                    icon = { Icon(painterResource(R.drawable.delete), null) },
+                    title = { Text(if (count != null && count > 0) "Replace transcriptions file" else "Import transcriptions file") },
+                    description = when {
+                        importing -> "Importing…"
+                        count == null -> "Loading…"
+                        count == 0 -> "Pick the transcripts .zip file (e.g. aio_transcripts.zip)."
+                        else -> "Transcriptions for $count episodes."
+                    },
+                    icon = { Icon(painterResource(R.drawable.library_add), null) },
                     isEnabled = !importing,
-                    onClick = { coroutineScope.launch { Transcripts.remove(context) } },
+                    onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                 )
+                if (count != null && count > 0) {
+                    PreferenceEntry(
+                        title = { Text("Remove transcriptions") },
+                        description = "Delete the imported file from this device.",
+                        icon = { Icon(painterResource(R.drawable.delete), null) },
+                        isEnabled = !importing,
+                        onClick = { coroutineScope.launch { Transcripts.remove(context) } },
+                    )
+                }
             }
         }
     }
 
-    TopAppBar(
-        title = { Text("Content") },
+    ExpressiveLargeTopAppBar(
+        title = "Content",
+        scrollBehavior = largeTopBar,
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,

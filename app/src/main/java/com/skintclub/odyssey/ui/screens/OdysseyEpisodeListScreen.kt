@@ -2,6 +2,10 @@ package com.skintclub.odyssey.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import com.skintclub.odyssey.ui.component.shimmer.ListPlaceholder
+import com.skintclub.odyssey.ui.utils.sharedArtwork
+import com.skintclub.odyssey.ui.utils.coverArtKey
+import com.skintclub.odyssey.ui.utils.coverThumbCacheKey
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.offline.Download
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.skintclub.odyssey.LocalDownloadUtil
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.LocalPlayerConnection
@@ -68,6 +73,7 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubGrouping
 import com.skintclub.odyssey.club.SECRET_EPISODES_TITLE
+import com.skintclub.odyssey.constants.LibraryAlbumsKey
 import com.skintclub.odyssey.constants.ShowEpisodeNumberKey
 import com.skintclub.odyssey.constants.ThumbnailCornerRadius
 import com.skintclub.odyssey.extensions.togglePlayPause
@@ -120,6 +126,7 @@ fun OdysseyEpisodeListScreen(
     val scrollBehavior = appBarScrollBehavior()
     val albums by viewModel.albums.collectAsState()
     val showEpisodeNumber by rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
+    var libraryAlbums by rememberPreference(LibraryAlbumsKey, defaultValue = emptySet<String>())
     val downloads by LocalDownloadUtil.current.downloads.collectAsState()
 
     // Selecting secret episodes to share. Back leaves selection before leaving the screen.
@@ -188,7 +195,15 @@ fun OdysseyEpisodeListScreen(
             ?.let { (it.average() / 100.0).toFloat() }
     }
 
-    if (episodes.isEmpty()) {
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    if (episodes.isEmpty() && isRefreshing) {
+        // Still on the first load: rows shaped like the episodes that are coming.
+        ListPlaceholder(
+            contentPadding = LocalPlayerAwareWindowInsets.current
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                .asPaddingValues(),
+        )
+    } else if (episodes.isEmpty()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -220,11 +235,20 @@ fun OdysseyEpisodeListScreen(
                 item {
                     Column(modifier = Modifier.padding(12.dp)) {
                         if (!grouping.imageUrl.isNullOrBlank()) {
+                            val coverRequest = remember(grouping.imageUrl) {
+                                ImageRequest.Builder(context)
+                                    .data(grouping.imageUrl)
+                                    // The grid tile's cover is already in memory: show it at
+                                    // once so the shared-element flight never draws an empty box.
+                                    .placeholderMemoryCacheKey(coverThumbCacheKey(grouping.imageUrl))
+                                    .build()
+                            }
                             AsyncImage(
-                                model = grouping.imageUrl,
+                                model = coverRequest,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
+                                    .sharedArtwork(coverArtKey(grouping.name))
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(ThumbnailCornerRadius)),
@@ -240,50 +264,31 @@ fun OdysseyEpisodeListScreen(
         }
 
         item {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            val playAll = {
+                playerConnection.playQueue(OdysseyQueue(context = context, episodes = episodes, startIndex = 0))
+            }
+            val queueAll = {
+                playerConnection.addToQueue(items = episodes.map { odysseyEpisodeToMediaItem(context, it) })
+            }
+            // Same buttons as the episode page, with a small add-to-library toggle on albums.
+            HeaderActionButtons(
+                actions = listOf(
+                    HeaderAction(R.drawable.ml_queue_add, stringResource(R.string.add_to_queue), queueAll, episodes.isNotEmpty()),
+                    HeaderAction(R.drawable.ml_play_arrow, stringResource(R.string.play), playAll, episodes.isNotEmpty()),
+                ),
                 modifier = Modifier.padding(12.dp),
             ) {
-                Button(
-                    onClick = {
-                        playerConnection.playQueue(
-                            OdysseyQueue(
-                                context = context,
-                                episodes = episodes,
-                                startIndex = 0,
-                            ),
-                        )
-                    },
-                    enabled = episodes.isNotEmpty(),
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.play),
-                        contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                if (grouping?.type == "Album") {
+                    val inLibrary = grouping.name in libraryAlbums
+                    HeaderToggleButton(
+                        checked = inLibrary,
+                        onCheckedChange = {
+                            libraryAlbums = if (inLibrary) libraryAlbums - grouping.name else libraryAlbums + grouping.name
+                        },
+                        icon = R.drawable.ml_library_add,
+                        checkedIcon = R.drawable.ml_library_add_check,
+                        description = if (inLibrary) "Remove from library" else "Add to library",
                     )
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.play))
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        playerConnection.addToQueue(
-                            items = episodes.map { odysseyEpisodeToMediaItem(context, it) },
-                        )
-                    },
-                    enabled = episodes.isNotEmpty(),
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.queue_music),
-                        contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.IconSize),
-                    )
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.add_to_queue))
                 }
             }
         }
@@ -371,7 +376,7 @@ fun OdysseyEpisodeListScreen(
                     }
                 },
                 modifier =
-                    Modifier
+                    Modifier.animateItem()
                         .fillMaxWidth()
                         .then(
                             if (selecting && (episode["id"] as? String) in selectedIds) {

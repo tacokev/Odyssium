@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -384,7 +385,7 @@ private fun NextComicButton(title: String, onClick: () -> Unit) {
 @Composable
 private fun CenteredLoading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+        LoadingIndicator()
     }
 }
 
@@ -451,7 +452,7 @@ private fun ComicImage(
             modifier = Modifier.fillMaxSize(),
         )
         when (painterState) {
-            is AsyncImagePainter.State.Loading -> CircularProgressIndicator()
+            is AsyncImagePainter.State.Loading -> LoadingIndicator()
             is AsyncImagePainter.State.Error -> TextButton(onClick = { attempt++ }) { Text("Couldn't load comic - retry") }
             else -> {}
         }

@@ -40,6 +40,8 @@ data class ListeningStats(
     val favoriteHour: Int?,
     val firstListen: LocalDate?,
     val topEpisodes: List<EpisodeStats>,
+    /** Listening time on each of the last 7 days, oldest first, ending today. */
+    val lastSevenDays: List<Pair<LocalDate, Long>> = emptyList(),
 )
 
 @HiltViewModel
@@ -115,6 +117,13 @@ class StatsViewModel
                         ?.key,
                 firstListen = days.firstOrNull(),
                 topEpisodes = topEpisodes.take(TOP_EPISODES),
+                lastSevenDays = run {
+                    val byDay = events.groupBy { it.event.timestamp.toLocalDate() }
+                    (6 downTo 0).map { back ->
+                        val date = today.minusDays(back.toLong())
+                        date to (byDay[date]?.sumOf { it.event.playTime } ?: 0L)
+                    }
+                },
             )
         }
 

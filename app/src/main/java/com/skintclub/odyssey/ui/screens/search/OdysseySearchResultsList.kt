@@ -91,7 +91,7 @@ fun OdysseySearchResultsList(
                         )
                     }
                 },
-                modifier = Modifier
+                modifier = Modifier.animateItem()
                     .fillMaxWidth()
                     .clickable {
                         playerConnection?.playQueue(
@@ -128,7 +128,7 @@ fun OdysseySearchResultsList(
                             .clip(RoundedCornerShape(ThumbnailCornerRadius)),
                     )
                 },
-                modifier = Modifier
+                modifier = Modifier.animateItem()
                     .fillMaxWidth()
                     .clickable {
                         onDismiss()

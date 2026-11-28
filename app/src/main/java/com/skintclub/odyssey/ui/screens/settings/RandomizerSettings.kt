@@ -1,5 +1,10 @@
 package com.skintclub.odyssey.ui.screens.settings
 
+import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
+import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
+import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -22,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.navigation.NavController
+import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
@@ -47,6 +53,7 @@ fun RandomizerSettings(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
+    val largeTopBar = rememberLargeTopBarScrollBehavior()
     val context = LocalContext.current
     val clubClient = remember { ClubClient(context) }
 
@@ -65,69 +72,73 @@ fun RandomizerSettings(
     Column(
         Modifier
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .nestedScroll(largeTopBar.nestedScrollConnection)
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)))
-
-        SwitchPreference(
-            title = { Text("Exclude bonus episodes") },
-            description = "Keep the random episode button from picking episodes marked as bonus content.",
-            checked = excludeBonusEpisodes,
-            onCheckedChange = onExcludeBonusEpisodesChange,
-        )
-        SwitchPreference(
-            title = { Text("Exclude Subsequent Parts") },
-            description = "For multipart episodes, only part 1 can be picked — never part 2, 3, etc.",
-            checked = excludeSubsequentParts,
-            onCheckedChange = onExcludeSubsequentPartsChange,
-        )
-        SwitchPreference(
-            title = { Text("Non-Repeating Randomizer") },
-            description = "Shuffle through every eligible episode once before any repeat, instead of a fresh independent pick each time.",
-            checked = nonRepeating,
-            onCheckedChange = onNonRepeatingChange,
-        )
-        SwitchPreference(
-            title = { Text("Play on press") },
-            description = "Start playing the picked episode immediately instead of opening its details page first.",
-            checked = playOnPress,
-            onCheckedChange = onPlayOnPressChange,
-        )
-        EnumListPreference(
-            title = { Text("Blacklist/Whitelist") },
-            icon = null,
-            selectedValue = listMode,
-            valueText = {
-                when (it) {
-                    RandomizerListMode.OFF -> "Off"
-                    RandomizerListMode.BLACKLIST -> "Blacklist — never pick from a playlist"
-                    RandomizerListMode.WHITELIST -> "Whitelist — only pick from a playlist"
-                }
-            },
-            onValueSelected = onListModeChange,
-        )
-
-        if (listMode != RandomizerListMode.OFF) {
-            ListPreference(
-                title = { Text("Playlist") },
-                selectedValue = selectedPlaylistId,
-                values = listOf("") + playlists.map { it.id },
-                valueText = { id ->
-                    if (id.isBlank()) {
-                        "None selected"
-                    } else {
-                        playlists.firstOrNull { it.id == id }?.let { playlist ->
-                            if (playlist.isUserCreated) "${playlist.name} (mine)" else playlist.name
-                        } ?: "Unknown playlist"
+        Spacer(Modifier.height(LargeTopBarExtraHeight))
+        PreferenceGroup {
+            SwitchPreference(
+                title = { Text("Exclude bonus episodes") },
+                description = "Keep the random episode button from picking episodes marked as bonus content.",
+                checked = excludeBonusEpisodes,
+                onCheckedChange = onExcludeBonusEpisodesChange,
+            )
+            SwitchPreference(
+                title = { Text("Exclude Subsequent Parts") },
+                description = "For multipart episodes, only part 1 can be picked — never part 2, 3, etc.",
+                checked = excludeSubsequentParts,
+                onCheckedChange = onExcludeSubsequentPartsChange,
+            )
+            SwitchPreference(
+                title = { Text("Non-Repeating Randomizer") },
+                description = "Shuffle through every eligible episode once before any repeat, instead of a fresh independent pick each time.",
+                checked = nonRepeating,
+                onCheckedChange = onNonRepeatingChange,
+            )
+            SwitchPreference(
+                title = { Text("Play on press") },
+                description = "Start playing the picked episode immediately instead of opening its details page first.",
+                checked = playOnPress,
+                onCheckedChange = onPlayOnPressChange,
+            )
+            EnumListPreference(
+                title = { Text("Blacklist/Whitelist") },
+                icon = null,
+                selectedValue = listMode,
+                valueText = {
+                    when (it) {
+                        RandomizerListMode.OFF -> "Off"
+                        RandomizerListMode.BLACKLIST -> "Blacklist — never pick from a playlist"
+                        RandomizerListMode.WHITELIST -> "Whitelist — only pick from a playlist"
                     }
                 },
-                onValueSelected = onSelectedPlaylistIdChange,
+                onValueSelected = onListModeChange,
             )
+
+            if (listMode != RandomizerListMode.OFF) {
+                ListPreference(
+                    title = { Text("Playlist") },
+                    selectedValue = selectedPlaylistId,
+                    values = listOf("") + playlists.map { it.id },
+                    valueText = { id ->
+                        if (id.isBlank()) {
+                            "None selected"
+                        } else {
+                            playlists.firstOrNull { it.id == id }?.let { playlist ->
+                                if (playlist.isUserCreated) "${playlist.name} (mine)" else playlist.name
+                            } ?: "Unknown playlist"
+                        }
+                    },
+                    onValueSelected = onSelectedPlaylistIdChange,
+                )
+            }
         }
     }
 
-    TopAppBar(
-        title = { Text("Randomizer") },
+    ExpressiveLargeTopAppBar(
+        title = "Randomizer",
+        scrollBehavior = largeTopBar,
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,

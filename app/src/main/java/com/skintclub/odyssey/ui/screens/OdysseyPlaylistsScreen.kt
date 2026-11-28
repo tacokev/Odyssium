@@ -35,7 +35,9 @@ import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
 import com.skintclub.odyssey.club.SECRET_EPISODES_TITLE
+import com.skintclub.odyssey.constants.LibraryAlbumsKey
 import com.skintclub.odyssey.constants.ShowClubPlaylistsKey
+import com.skintclub.odyssey.ui.utils.coverArtKey
 import com.skintclub.odyssey.ui.menu.CreatePlaylistDialog
 import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
@@ -73,6 +75,10 @@ fun OdysseyPlaylistsScreen(
         )
     }
     val secretEpisodes by viewModel.secretEpisodes.collectAsState()
+    val albums by viewModel.albums.collectAsState()
+    val libraryAlbumNames by rememberPreference(LibraryAlbumsKey, defaultValue = emptySet<String>())
+    // Albums added from their album page, in the albums list's own order.
+    val libraryAlbums = remember(albums, libraryAlbumNames) { albums.filter { it.name in libraryAlbumNames } }
     val scrollBehavior = appBarScrollBehavior()
 
     LazyVerticalGrid(
@@ -133,6 +139,24 @@ fun OdysseyPlaylistsScreen(
         }
 
         items(
+            items = libraryAlbums,
+            key = { "album/${it.name}" },
+        ) { album ->
+            CoverGridTile(
+                title = album.name,
+                subtitle = "${album.episodes.size} episodes",
+                thumbnailUrl = album.coverUrl,
+                sharedKey = coverArtKey(album.name),
+                modifier = Modifier.animateItem().combinedClickable(
+                    onClick = { navController.navigate("odyssey_album/${Uri.encode(album.name)}") },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                ),
+            )
+        }
+
+        items(
             items = userPlaylists,
             key = { it.id },
         ) { playlist ->
@@ -140,7 +164,7 @@ fun OdysseyPlaylistsScreen(
                 title = playlist.name,
                 subtitle = "${playlist.episodeCount} episodes",
                 thumbnailUrl = playlist.imageUrl,
-                modifier = Modifier.combinedClickable(
+                modifier = Modifier.animateItem().combinedClickable(
                     onClick = {
                         navController.navigate("odyssey_playlist/${Uri.encode(playlist.id)}")
                     },

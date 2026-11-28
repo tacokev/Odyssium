@@ -1,5 +1,12 @@
 package com.skintclub.odyssey.ui.screens.settings
 
+import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
+import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
+import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.layout.Arrangement
+import com.skintclub.odyssey.ui.component.preferenceTile
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +42,7 @@ import androidx.media3.exoplayer.offline.DownloadService
 import androidx.navigation.NavController
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.LocalDownloadUtil
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.LocalPlayerConnection
@@ -67,6 +75,7 @@ fun StorageSettings(
     scrollBehavior: TopAppBarScrollBehavior,
     odysseyViewModel: OdysseyViewModel,
 ) {
+    val largeTopBar = rememberLargeTopBarScrollBehavior()
     val context = LocalContext.current
     val imageDiskCache = context.imageLoader.diskCache ?: return
     val playerCache = LocalPlayerConnection.current?.service?.playerCache ?: return
@@ -126,10 +135,11 @@ fun StorageSettings(
     Column(
         Modifier
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .nestedScroll(largeTopBar.nestedScrollConnection)
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)))
-
+        Spacer(Modifier.height(LargeTopBarExtraHeight))
         if (membershipExpiry != null) {
             Text(
                 text = "Downloaded episodes and the episode cache will be cleared on " +
@@ -137,124 +147,115 @@ fun StorageSettings(
                     "unless your club membership is renewed before then.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
             )
         }
-
-        PreferenceGroupTitle(
-            title = "Downloaded episodes",
-        )
-
-        BulkDownloadPreference(odysseyViewModel)
-
-        Text(
-            text = stringResource(R.string.size_used, formatFileSize(downloadCacheSize)),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        )
-
-        PreferenceEntry(
-            title = { Text(stringResource(R.string.clear_all_downloads)) },
-            onClick = confirm("Delete all downloaded episodes (${formatFileSize(downloadCacheSize)})?") {
-                // Going through DownloadService (same call every individual delete button
-                // uses) rather than clearing downloadCache directly - the cache is just where
-                // the bytes live, but DownloadManager keeps its own separate index of what's
-                // "downloaded" that every download indicator in the app actually reads from.
-                // Wiping the cache without telling DownloadManager left that index (and the
-                // whole app's downloaded/downloading state) stale until next restart.
-                downloadUtil.downloads.value.keys.forEach { id ->
-                    DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, id, false)
-                }
-            },
-        )
-
-        PreferenceGroupTitle(
-            title = "Episode Cache",
-        )
-
-        if (maxSongCacheSize == -1) {
-            Text(
-                text = stringResource(R.string.size_used, formatFileSize(playerCacheSize)),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-        } else {
-            LinearProgressIndicator(
-                progress = { playerCacheProgress },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-            )
+        PreferenceGroup(title = "Downloaded episodes") {
+            BulkDownloadPreference(odysseyViewModel)
 
             Text(
-                text =
-                    stringResource(
-                        R.string.size_used,
-                        "${formatFileSize(playerCacheSize)} / ${formatFileSize(
-                            maxSongCacheSize * 1024 * 1024L,
-                        )}",
-                    ),
+                text = stringResource(R.string.size_used, formatFileSize(downloadCacheSize)),
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.preferenceTile().padding(16.dp),
             )
-        }
 
-        ListPreference(
-            title = { Text(stringResource(R.string.max_cache_size)) },
-            selectedValue = maxSongCacheSize,
-            values = listOf(128, 256, 512, 1024, 2048, 4096, 8192, -1),
-            valueText = {
-                if (it == -1) stringResource(R.string.unlimited) else formatFileSize(it * 1024 * 1024L)
-            },
-            onValueSelected = onMaxSongCacheSizeChange,
-        )
-
-        PreferenceEntry(
-            title = { Text("Clear episode cache") },
-            onClick = confirm("Clear the episode cache? Episodes in it will have to stream again.") {
-                coroutineScope.launch(Dispatchers.IO) {
-                    playerCache.keys.forEach { key ->
-                        playerCache.removeResource(key)
+            PreferenceEntry(
+                title = { Text(stringResource(R.string.clear_all_downloads)) },
+                onClick = confirm("Delete all downloaded episodes (${formatFileSize(downloadCacheSize)})?") {
+                    // Going through DownloadService (same call every individual delete button
+                    // uses) rather than clearing downloadCache directly - the cache is just where
+                    // the bytes live, but DownloadManager keeps its own separate index of what's
+                    // "downloaded" that every download indicator in the app actually reads from.
+                    // Wiping the cache without telling DownloadManager left that index (and the
+                    // whole app's downloaded/downloading state) stale until next restart.
+                    downloadUtil.downloads.value.keys.forEach { id ->
+                        DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, id, false)
                     }
+                },
+            )
+        }
+        PreferenceGroup(title = "Episode Cache") {
+            if (maxSongCacheSize == -1) {
+                Text(
+                    text = stringResource(R.string.size_used, formatFileSize(playerCacheSize)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.preferenceTile().padding(16.dp),
+                )
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.preferenceTile().padding(16.dp),
+                ) {
+                    LinearProgressIndicator(
+                        progress = { playerCacheProgress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.size_used,
+                                "${formatFileSize(playerCacheSize)} / ${formatFileSize(
+                                    maxSongCacheSize * 1024 * 1024L,
+                                )}",
+                            ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
-            },
-        )
+            }
 
-        PreferenceGroupTitle(
-            title = stringResource(R.string.image_cache),
-        )
+            ListPreference(
+                title = { Text(stringResource(R.string.max_cache_size)) },
+                selectedValue = maxSongCacheSize,
+                values = listOf(128, 256, 512, 1024, 2048, 4096, 8192, -1),
+                valueText = {
+                    if (it == -1) stringResource(R.string.unlimited) else formatFileSize(it * 1024 * 1024L)
+                },
+                onValueSelected = onMaxSongCacheSizeChange,
+            )
 
-        LinearProgressIndicator(
-            progress = { imageCacheProgress },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+            PreferenceEntry(
+                title = { Text("Clear episode cache") },
+                onClick = confirm("Clear the episode cache? Episodes in it will have to stream again.") {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        playerCache.keys.forEach { key ->
+                            playerCache.removeResource(key)
+                        }
+                    }
+                },
+            )
+        }
+        PreferenceGroup(title = stringResource(R.string.image_cache)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.preferenceTile().padding(16.dp),
+            ) {
+                LinearProgressIndicator(
+                    progress = { imageCacheProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = stringResource(R.string.size_used, "${formatFileSize(imageCacheSize)} / ${formatFileSize(imageDiskCache.maxSize)}"),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
 
-        Text(
-            text = stringResource(R.string.size_used, "${formatFileSize(imageCacheSize)} / ${formatFileSize(imageDiskCache.maxSize)}"),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+            ListPreference(
+                title = { Text(stringResource(R.string.max_cache_size)) },
+                selectedValue = maxImageCacheSize,
+                values = listOf(128, 256, 512, 1024, 2048, 4096, 8192),
+                valueText = { formatFileSize(it * 1024 * 1024L) },
+                onValueSelected = onMaxImageCacheSizeChange,
+            )
 
-        ListPreference(
-            title = { Text(stringResource(R.string.max_cache_size)) },
-            selectedValue = maxImageCacheSize,
-            values = listOf(128, 256, 512, 1024, 2048, 4096, 8192),
-            valueText = { formatFileSize(it * 1024 * 1024L) },
-            onValueSelected = onMaxImageCacheSizeChange,
-        )
-
-        PreferenceEntry(
-            title = { Text(stringResource(R.string.clear_image_cache)) },
-            onClick = confirm("Clear the image cache? Covers will load from the internet again.") {
-                coroutineScope.launch(Dispatchers.IO) {
-                    imageDiskCache.clear()
-                }
-            },
-        )
+            PreferenceEntry(
+                title = { Text(stringResource(R.string.clear_image_cache)) },
+                onClick = confirm("Clear the image cache? Covers will load from the internet again.") {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        imageDiskCache.clear()
+                    }
+                },
+            )
+        }
     }
 
     confirmClear?.let { (message, action) ->
@@ -275,8 +276,9 @@ fun StorageSettings(
         )
     }
 
-    TopAppBar(
-        title = { Text(stringResource(R.string.storage)) },
+    ExpressiveLargeTopAppBar(
+        title = stringResource(R.string.storage),
+        scrollBehavior = largeTopBar,
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,

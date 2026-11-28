@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -46,7 +47,7 @@ fun BulkDownloadPreference(odysseyViewModel: OdysseyViewModel) {
                 text = "Downloading ${progress.finished} of ${progress.total} episodes",
                 style = MaterialTheme.typography.titleMedium,
             )
-            LinearProgressIndicator(
+            LinearWavyProgressIndicator(
                 progress = { progress.fraction },
                 modifier = Modifier
                     .fillMaxWidth()

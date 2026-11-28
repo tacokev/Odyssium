@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 
@@ -13,14 +14,22 @@ val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
 val ThemeColorSourceKey = stringPreferencesKey("themeColorSource")
 val DarkModeKey = stringPreferencesKey("darkMode")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
+/** On (the default): pages open with the expressive grow-and-fade. Off: the basic slide. */
+val ExpressiveNavAnimationsKey = booleanPreferencesKey("expressiveNavAnimations")
 val DefaultOpenTabKey = stringPreferencesKey("defaultOpenTab")
 val GridItemsSizeKey = stringPreferencesKey("gridItemSize")
 val SliderStyleKey = stringPreferencesKey("sliderStyle")
 
+// Metrolist's slider styles.
 enum class SliderStyle {
     DEFAULT,
+    WAVY,
+    SLIM,
     SQUIGGLY,
 }
+
+/** Track thickness (dp, 2-10) for the non-default slider styles, as in Metrolist. */
+val SliderTrackThicknessKey = floatPreferencesKey("sliderTrackThicknessDp")
 
 const val SYSTEM_DEFAULT = "SYSTEM_DEFAULT"
 val ContentLanguageKey = stringPreferencesKey("contentLanguage")
@@ -31,12 +40,14 @@ val ProxyUrlKey = stringPreferencesKey("proxyUrl")
 val ProxyTypeKey = stringPreferencesKey("proxyType")
 val SimilarContent = booleanPreferencesKey("similarContent")
 
+/** The player's seek back / forward buttons, either side of play-pause, on every player style. */
 val SeekIncrementKey = stringPreferencesKey("seekIncrement")
 
 enum class SeekIncrement(
     val backMs: Long,
     val forwardMs: Long,
 ) {
+    OFF(0L, 0L),
     TEN(10_000L, 10_000L),
     THIRTY(30_000L, 30_000L),
     BACK_TEN_FORWARD_THIRTY(10_000L, 30_000L),
@@ -230,11 +241,21 @@ enum class QuickPicks {
     LAST_LISTEN,
 }
 
+// Metrolist's expanded player backgrounds. A saved value from before (DEFAULT, BLUR, ...) reads
+// back as the default, SOLID.
 enum class PlayerBackgroundStyle {
+    BLURRED_ARTWORK,
+    SOLID,
+    GRADIENT,
+    ANIMATED_GRADIENT,
+    LIQUID,
+}
+
+/** The mini player's own background choices (under [MiniPlayerBackgroundStyleKey]). */
+enum class MiniPlayerBackgroundStyle {
     DEFAULT,
     GRADIENT,
     BLUR,
-    APPLE_MUSIC,
 }
 
 val TopSize = stringPreferencesKey("topSize")
@@ -242,20 +263,40 @@ val TopSize = stringPreferencesKey("topSize")
 val PlayerBackgroundStyleKey = stringPreferencesKey("playerBackgroundStyle")
 val PlayerStyleKey = stringPreferencesKey("playerStyle")
 
-// A saved style that's since been removed (M3E) reads back as DEFAULT - see String.toEnum.
+// Metrolist's player types. A saved style that's since been removed (DEFAULT, APPLE) reads back
+// as the default, MODERN - see String.toEnum.
 enum class PlayerStyle {
-    DEFAULT,
-    APPLE,
+    MODERN,
+    VINTAGE,
+    CLASSIC,
 }
+
+/** Off (default): the expanded player shows the album's cover. On: each episode's own cover,
+ * where the club has one (the album cover otherwise). */
+val PlayerEpisodeCoverKey = booleanPreferencesKey("playerEpisodeCover")
+
+/** How the cover sits in the expanded player (Metrolist's "Thumbnail" setting). */
+val PlayerThumbnailStyleKey = stringPreferencesKey("playerThumbnailStyle")
+
+enum class PlayerThumbnailStyle {
+    COMPACT,
+    FULLSCREEN,
+}
+
+/** Hide the status and navigation bars while the player is expanded. */
+val ImmersivePlayerKey = booleanPreferencesKey("immersivePlayer")
+
+/** A rounded-rectangle (rather than pill/round) play button on the Modern player. */
+val RoundedRectPlayButtonKey = booleanPreferencesKey("useRoundedRectPlayButton")
 
 val MiniPlayerStyleKey = stringPreferencesKey("miniPlayerStyle")
 val MiniPlayerBackgroundStyleKey = stringPreferencesKey("miniPlayerBackgroundStyle")
 val PureBlackMiniPlayerKey = booleanPreferencesKey("pureBlackMiniPlayer")
 
 enum class MiniPlayerStyle {
+    EXPRESSIVE,
     DEFAULT,
     MODERN,
-    APPLE,
 }
 
 val AlbumGridColumnsKey = stringPreferencesKey("albumGridColumns")
@@ -607,3 +648,11 @@ val CountryCodeToName =
         "YE" to "Yemen",
         "ZW" to "Zimbabwe",
     )
+
+/** Metrolist's sleep timer defaults: the length it opens on, and its two options. */
+val SleepTimerDefaultMinutesKey = intPreferencesKey("sleepTimerDefaultMinutes")
+val SleepTimerDefaultFinishCurrentKey = booleanPreferencesKey("sleepTimerDefaultFinishCurrent")
+val SleepTimerDefaultFadeOutKey = booleanPreferencesKey("sleepTimerDefaultFadeOut")
+
+/** Names of the albums added to the library from their album page. */
+val LibraryAlbumsKey = stringSetPreferencesKey("libraryAlbums")

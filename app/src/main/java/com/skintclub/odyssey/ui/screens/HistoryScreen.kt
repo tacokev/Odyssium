@@ -1,5 +1,11 @@
 package com.skintclub.odyssey.ui.screens
 
+import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
+import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
+import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -63,6 +69,7 @@ fun HistoryScreen(
     odysseyViewModel: OdysseyViewModel,
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
+    val largeTopBar = rememberLargeTopBarScrollBehavior()
     val context = LocalContext.current
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current
@@ -91,8 +98,12 @@ fun HistoryScreen(
             LocalPlayerAwareWindowInsets.current
                 .only(
                     WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                ).asPaddingValues(),
-        modifier = Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)),
+                ).add(WindowInsets(top = LargeTopBarExtraHeight))
+                .asPaddingValues(),
+        modifier =
+            Modifier
+                .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top))
+                .nestedScroll(largeTopBar.nestedScrollConnection),
     ) {
         history.groups.forEach { (dateAgo, items) ->
             stickyHeader {
@@ -236,8 +247,9 @@ fun HistoryScreen(
         }
     }
 
-    TopAppBar(
-        title = { Text(stringResource(R.string.history)) },
+    ExpressiveLargeTopAppBar(
+        title = stringResource(R.string.history),
+        scrollBehavior = largeTopBar,
         navigationIcon = {
             IconButton(
                 onClick = navController::navigateUp,

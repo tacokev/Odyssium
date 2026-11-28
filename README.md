@@ -15,7 +15,7 @@ Stream your favorite Adventures in Odyssey club episodes simply by logging in to
 - Dynamic theme
 - Localization
 - Android Auto support
-- Material 3
+- Material 3 Expressive
 
 ## Screenshots
 
@@ -26,3 +26,7 @@ Stream your favorite Adventures in Odyssey club episodes simply by logging in to
   <img src="assets/screenshots/library.png" width="19%" alt="Library" />
   <img src="assets/screenshots/stats.png" width="19%" alt="Stats" />
 </p>
+
+## Credits
+
+The Material 3 Expressive design (floating navigation bar, expressive mini player, wavy seek bar, and motion) is modelled on [Metrolist](https://github.com/metrolistgroup/metrolist), also licensed under GPL-3.0.

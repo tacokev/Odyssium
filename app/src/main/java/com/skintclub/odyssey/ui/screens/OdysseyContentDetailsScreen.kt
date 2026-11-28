@@ -267,7 +267,7 @@ fun OdysseyContentDetailsScreen(
                     else -> {
                         // Air date, themes, characters, crew, devotional, recommendations - from
                         // the same details, already loaded.
-                        OdysseyEpisodeExtraDetails(navController, contentId, albums)
+                        OdysseyEpisodeExtraDetails(navController, contentId, albums, description = null)
                         Spacer(Modifier.height(24.dp))
                     }
                 }

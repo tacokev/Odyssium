@@ -5,6 +5,7 @@ package com.skintclub.odyssey.ui.component
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -116,12 +117,10 @@ fun SearchBar(
 
     val animationProgress: Float by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
-        animationSpec =
-            tween(
-                durationMillis = AnimationDurationMillis,
-                easing = MotionTokens.EasingLegacyCubicBezier,
-            ),
-        label = "",
+        // The theme's effects spring: smooth like the expressive motion elsewhere, but critically
+        // damped, so progress never overshoots 1 (it drives corner radius and padding lerps).
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "searchBarExpand",
     )
 
     val defaultInputFieldShape = SearchBarDefaults.inputFieldShape

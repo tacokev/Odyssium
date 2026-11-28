@@ -1,7 +1,19 @@
 package com.skintclub.odyssey.ui.screens
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.skintclub.odyssey.ui.utils.LocalNavAnimatedVisibilityScope
 import androidx.compose.foundation.background
+import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.layout
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +36,8 @@ import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
 import com.skintclub.odyssey.ui.screens.settings.AboutScreen
 import com.skintclub.odyssey.ui.screens.settings.AccountSettings
 import com.skintclub.odyssey.ui.screens.settings.AppearanceSettings
+import com.skintclub.odyssey.ui.screens.settings.PLAYER_STYLE_SETTINGS_ROUTE
+import com.skintclub.odyssey.ui.screens.settings.PlayerStyleSettings
 import com.skintclub.odyssey.ui.screens.settings.DiscordSettings
 import com.skintclub.odyssey.ui.screens.settings.ClubContentSettings
 import com.skintclub.odyssey.ui.screens.settings.PlayerSettings
@@ -208,6 +222,9 @@ fun NavGraphBuilder.navigationBuilder(
     screen("settings/appearance") {
         AppearanceSettings(navController, scrollBehavior)
     }
+    screen(PLAYER_STYLE_SETTINGS_ROUTE) {
+        PlayerStyleSettings(navController, scrollBehavior)
+    }
     screen("settings/player") {
         PlayerSettings(navController, scrollBehavior)
     }
@@ -249,12 +266,51 @@ private fun NavGraphBuilder.screen(
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
     content: @Composable (NavBackStackEntry) -> Unit,
-) = composable(route, arguments) { backStackEntry ->
+) = composable(route, arguments) composable@{ backStackEntry ->
+    // Going back, the page being left stays on top until its whole exit has finished - including
+    // the slow tail of its spring scale and any cover flying back to its grid - and until then it
+    // swallowed every tap meant for the screen underneath. Once its fade-out is done (so it can't
+    // be seen anyway) it stops taking touches, while still drawing and staying attached so its
+    // shared cover keeps flying back. A predictive back gesture still being dragged is left alone.
+    val transition = this@composable.transition
+    val leaving = transition.targetState == EnterExitState.PostExit && !transition.isSeeking
+    var passTouchesThrough by remember { mutableStateOf(false) }
+    LaunchedEffect(leaving) {
+        passTouchesThrough = false
+        if (leaving) {
+            // Tabs cross-fade over NAV_ANIM_MS (300ms); other pages fade out fast.
+            delay(if (Screens.MainScreens.any { it.route == route }) 300L else 160L)
+            passTouchesThrough = true
+        }
+    }
     Box(
         Modifier
+            .then(if (passTouchesThrough) Modifier.ignoreTouches() else Modifier)
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
     ) {
-        content(backStackEntry)
+        // `this` is the destination's AnimatedContentScope, which shared elements animate with.
+        CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
+            content(backStackEntry)
+        }
     }
 }
+
+/** How far [ignoreTouches] moves a page's touch area: well clear of any screen. */
+private const val OFFSCREEN_TOUCH_PX = 100_000
+
+/**
+ * Takes the page out of hit testing without changing what's drawn: its layout is placed far
+ * off-screen, so touches fall through to whatever is underneath, while its drawing is shifted
+ * straight back so it still shows (and finishes fading) where it was. It stays attached, so a
+ * shared cover flying back to its grid keeps animating smoothly.
+ */
+private fun Modifier.ignoreTouches(): Modifier =
+    this
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(-OFFSCREEN_TOUCH_PX, 0) }
+        }
+        .drawWithContent {
+            translate(left = OFFSCREEN_TOUCH_PX.toFloat()) { this@drawWithContent.drawContent() }
+        }

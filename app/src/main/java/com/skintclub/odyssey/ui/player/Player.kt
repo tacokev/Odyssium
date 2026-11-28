@@ -1,33 +1,21 @@
 package com.skintclub.odyssey.ui.player
 
-import android.content.BroadcastReceiver
-import android.net.Uri
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.res.Configuration
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.graphics.drawable.BitmapDrawable
-import android.media.AudioDeviceCallback
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.os.Handler
-import android.os.Looper
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -38,9 +26,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,22 +33,22 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,193 +64,109 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
-import androidx.core.graphics.ColorUtils
-import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player.STATE_ENDED
 import androidx.media3.common.Player.STATE_READY
-import androidx.media3.exoplayer.offline.Download
-import androidx.media3.exoplayer.offline.DownloadRequest
-import androidx.media3.exoplayer.offline.DownloadService
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
-import com.skintclub.odyssey.LocalDatabase
-import com.skintclub.odyssey.LocalDownloadUtil
 import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
-import com.skintclub.odyssey.constants.*
-import com.skintclub.odyssey.db.entities.PlaylistSongMap
-import com.skintclub.odyssey.extensions.togglePlayPause
-import com.skintclub.odyssey.models.MediaMetadata
-import com.skintclub.odyssey.playback.ExoDownloadService
-import com.skintclub.odyssey.playback.queues.ODYSSEY_GROUPING_ARTIST_ID_PREFIX
 import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
 import com.skintclub.odyssey.club.SECRET_EPISODES_TITLE
+import com.skintclub.odyssey.club.isSecretEpisodeId
+import com.skintclub.odyssey.constants.DarkModeKey
+import com.skintclub.odyssey.constants.ImmersivePlayerKey
+import com.skintclub.odyssey.constants.MiniPlayerStyle
+import com.skintclub.odyssey.constants.MiniPlayerStyleKey
+import com.skintclub.odyssey.constants.SeekIncrement
+import com.skintclub.odyssey.constants.SeekIncrementKey
+import com.skintclub.odyssey.constants.PlayerBackgroundStyle
+import com.skintclub.odyssey.constants.PlayerBackgroundStyleKey
+import com.skintclub.odyssey.constants.PlayerHorizontalPadding
+import com.skintclub.odyssey.constants.PlayerStyle
+import com.skintclub.odyssey.constants.PlayerStyleKey
+import com.skintclub.odyssey.constants.PlayerThumbnailStyle
+import com.skintclub.odyssey.constants.PlayerThumbnailStyleKey
+import com.skintclub.odyssey.constants.PureBlackKey
+import com.skintclub.odyssey.constants.RoundedRectPlayButtonKey
+import com.skintclub.odyssey.constants.ShowTranscriptKey
+import com.skintclub.odyssey.constants.SliderStyle
+import com.skintclub.odyssey.constants.SliderStyleKey
+import com.skintclub.odyssey.constants.SliderTrackThicknessKey
+import com.skintclub.odyssey.constants.TranscriptsEnabledKey
+import com.skintclub.odyssey.extensions.togglePlayPause
+import com.skintclub.odyssey.extensions.toggleRepeatMode
+import com.skintclub.odyssey.models.MediaMetadata
+import com.skintclub.odyssey.playback.queues.ODYSSEY_GROUPING_ARTIST_ID_PREFIX
+import com.skintclub.odyssey.transcripts.Transcripts
 import com.skintclub.odyssey.ui.component.BottomSheet
 import com.skintclub.odyssey.ui.component.BottomSheetState
 import com.skintclub.odyssey.ui.component.COLLAPSED_ANCHOR
-import com.skintclub.odyssey.ui.component.IconButton
-import com.skintclub.odyssey.ui.component.ListDialog
-import com.skintclub.odyssey.ui.component.ListItem
 import com.skintclub.odyssey.ui.component.LocalMenuState
-import com.skintclub.odyssey.ui.component.ResizableIconButton
 import com.skintclub.odyssey.ui.component.rememberBottomSheetState
-import com.skintclub.odyssey.ui.menu.AddToPlaylistDialog
 import com.skintclub.odyssey.ui.menu.PlayerMenu
 import com.skintclub.odyssey.ui.screens.Screens
 import com.skintclub.odyssey.ui.screens.settings.DarkMode
-import com.skintclub.odyssey.ui.screens.settings.PlayerTextAlignment
 import com.skintclub.odyssey.ui.theme.extractGradientColors
-import com.skintclub.odyssey.viewmodels.OdysseyViewModel
-import com.skintclub.odyssey.utils.getConnectedBluetoothDeviceName
-import com.skintclub.odyssey.utils.joinByBullet
 import com.skintclub.odyssey.utils.makeTimeString
 import com.skintclub.odyssey.utils.rememberEnumPreference
 import com.skintclub.odyssey.utils.rememberPreference
+import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import me.saket.squiggles.SquigglySlider
-import java.time.LocalDateTime
 import kotlin.math.roundToInt
 import com.skintclub.odyssey.ui.screens.odysseyContentRoute
 import com.skintclub.odyssey.club.isSecretEpisodeId
 
-/**
- * A fully custom, hand-rolled pill slider (not androidx Slider) used by the Apple
- * player styles. Material3's Slider constrains the overall touch/layout height to its
- * own internal sizing regardless of a custom track's requested height, which made both
- * the timeline and volume sliders read as too thin and unreliable to drag. This owns its
- * own gesture handling and layout end to end so both height and touch behavior are fully
- * controllable.
- */
-@Composable
-private fun ApplePillSlider(
-    progress: Float,
-    onProgressChange: (Float) -> Unit,
-    color: Color,
-    modifier: Modifier = Modifier,
-    onProgressChangeFinished: (() -> Unit)? = null,
-) {
-    var isActive by remember { mutableStateOf(false) }
-    var widthPx by remember { mutableFloatStateOf(0f) }
-    val trackHeight by animateDpAsState(
-        targetValue = if (isActive) 16.dp else 10.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "applePillSliderHeight",
-    )
-
-    Box(
-        modifier =
-            modifier
-                .height(32.dp)
-                .onGloballyPositioned { widthPx = it.size.width.toFloat() }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            isActive = true
-                            if (widthPx > 0f) onProgressChange((offset.x / widthPx).coerceIn(0f, 1f))
-                        },
-                        onDragEnd = {
-                            isActive = false
-                            onProgressChangeFinished?.invoke()
-                        },
-                        onDragCancel = {
-                            isActive = false
-                            onProgressChangeFinished?.invoke()
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            if (widthPx > 0f) onProgressChange((change.position.x / widthPx).coerceIn(0f, 1f))
-                        },
-                    )
-                },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(trackHeight)
-                    .clip(RoundedCornerShape(50))
-                    .background(color.copy(alpha = 0.2f)),
-        )
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                    .height(trackHeight)
-                    .clip(RoundedCornerShape(50))
-                    .background(color.copy(alpha = 0.9f)),
-        )
-    }
-}
+/** Height of the queue sheet's peek: Metrolist's bottom button row (40dp buttons and their spacing). */
+private val PlayerBottomControlsHeight = 72.dp
 
 /**
- * Isolated into its own composable so the continuous per-frame `state.value`/
- * `state.progress` reads driving this brush only recompose this tiny function instead of
- * the entire (very large) [BottomSheetPlayer]. Reading them directly in that function's
- * body was forcing a full recomposition of the whole player on every single frame of the
- * expand/collapse animation, which is what made it feel laggy.
+ * Isolated into its own composable so the continuous per-frame `state.progress` reads driving this
+ * brush only recompose this tiny function instead of the whole [BottomSheetPlayer].
  */
 @Composable
 private fun rememberPlayerSheetBrush(
     state: BottomSheetState,
     isFloatingMiniPlayer: Boolean,
-    hasGradientColours: Boolean,
-    changeBound: Dp,
-    gradientColors: List<Color>,
+    color: Color,
 ): Brush {
     val floatingBackdropAlpha =
         if (isFloatingMiniPlayer) ((state.progress - 0.25f) * 4).coerceIn(0f, 1f) else 1f
-
-    return if (hasGradientColours && state.value > changeBound) {
-        Brush.verticalGradient(gradientColors.map { it.copy(alpha = it.alpha * floatingBackdropAlpha) })
-    } else {
-        val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
-        Brush.verticalGradient(
-            listOf(
-                surfaceContainer.copy(alpha = floatingBackdropAlpha),
-                surfaceContainer.copy(alpha = floatingBackdropAlpha),
-            ),
-        )
-    }
+    val faded = color.copy(alpha = color.alpha * floatingBackdropAlpha)
+    return Brush.verticalGradient(listOf(faded, faded))
 }
 
+/**
+ * The expanded player, laid out as Metrolist's: its Modern, Vintage or Classic player type, a
+ * compact or full-screen cover, and its Blurred artwork / Solid / Gradient / Animated gradient /
+ * Liquid backgrounds.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BottomSheetPlayer(
@@ -285,21 +186,53 @@ fun BottomSheetPlayer(
 
     val isSystemInDarkTheme = isSystemInDarkTheme()
     val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
+    val useDarkTheme = if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
     val pureBlack by rememberPreference(PureBlackKey, defaultValue = false)
-    val playerBackground by rememberEnumPreference(PlayerBackgroundStyleKey, defaultValue = PlayerBackgroundStyle.DEFAULT)
-    val playerStyle by rememberEnumPreference(PlayerStyleKey, defaultValue = PlayerStyle.DEFAULT)
-    val useBlackBackground =
-        remember(isSystemInDarkTheme, darkTheme, pureBlack, playerBackground) {
-            val useDarkTheme = if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
-            val usePureBlackPlayerBackground = (playerBackground == PlayerBackgroundStyle.DEFAULT)
-            useDarkTheme && pureBlack && usePureBlackPlayerBackground
-        }
 
-    val playerTextAlignment by rememberEnumPreference(PlayerTextAlignmentKey, PlayerTextAlignment.SIDED)
+    // Metrolist's player style settings.
+    val playerType by rememberEnumPreference(PlayerStyleKey, defaultValue = PlayerStyle.MODERN)
+    val playerBackground by rememberEnumPreference(PlayerBackgroundStyleKey, defaultValue = PlayerBackgroundStyle.SOLID)
+    val thumbnailStyle by rememberEnumPreference(PlayerThumbnailStyleKey, PlayerThumbnailStyle.COMPACT)
+    val sliderStyle by rememberEnumPreference(SliderStyleKey, SliderStyle.DEFAULT)
+    val sliderThickness by rememberPreference(SliderTrackThicknessKey, 5f)
+    val immersivePlayer by rememberPreference(ImmersivePlayerKey, false)
+    val roundedRectPlayButton by rememberPreference(RoundedRectPlayButtonKey, false)
+
+    val useBlackBackground = useDarkTheme && pureBlack && playerBackground == PlayerBackgroundStyle.SOLID
 
     val playbackState by playerConnection.playbackState.collectAsState()
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+
+    // The album's cover, or the episode's own with "Episode cover" on (see rememberPlayerArtworkUrl).
+    val artworkUrl = rememberPlayerArtworkUrl(odysseyViewModel, mediaMetadata)
+    val repeatMode by playerConnection.repeatMode.collectAsState()
+    val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsState()
+    val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
+    val canSkipNext by playerConnection.canSkipNext.collectAsState()
+
+    // Immersive player: hide the status and navigation bars while the player is expanded, and
+    // bring them back as soon as it collapses (or the setting is turned off).
+    val window = LocalActivity.current?.window
+    val view = LocalView.current
+    val hideSystemBars = immersivePlayer && state.isExpanded
+    DisposableEffect(window, hideSystemBars) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (hideSystemBars) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (hideSystemBars) controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // The imported transcript stands in for Metrolist's lyrics button.
+    val transcriptsEnabled by rememberPreference(TranscriptsEnabledKey, false)
+    var showTranscript by rememberPreference(ShowTranscriptKey, false)
+    val transcriptEntries by remember { Transcripts.episodeIds(context) }.collectAsState()
+    val hasTranscript = mediaMetadata?.id?.let { transcriptsEnabled && transcriptEntries?.containsKey(it) == true } == true
+
     // The "artist" shown for an Odyssey episode is actually its containing album/grouping
     // (see odysseyEpisodeToMediaMetadata) - its Artist.id carries a marker prefix so it can
     // be told apart from an actual artist and made to open that grouping instead.
@@ -311,9 +244,7 @@ fun BottomSheetPlayer(
         odysseyGroupingName?.let { groupingName ->
             {
                 state.collapseSoft()
-                // Pop up to Home first so repeated taps (or a tap when an album page is
-                // already stacked underneath) don't keep pushing duplicate copies of the
-                // same album screen onto the back stack.
+                // Pop up to Home first so repeated taps don't keep stacking the same album screen.
                 val route = if (groupingName == SECRET_EPISODES_TITLE) {
                     SECRET_EPISODES_ROUTE
                 } else {
@@ -325,29 +256,6 @@ fun BottomSheetPlayer(
             }
         }
 
-    val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
-    val canSkipNext by playerConnection.canSkipNext.collectAsState()
-
-    val sliderStyle by rememberEnumPreference(SliderStyleKey, SliderStyle.DEFAULT)
-
-    val seekIncrement by rememberEnumPreference(SeekIncrementKey, defaultValue = SeekIncrement.TEN)
-    val seekBackIcon = if (seekIncrement.backMs == 30_000L) R.drawable.replay_30 else R.drawable.replay_10
-    val seekForwardIcon = if (seekIncrement.forwardMs == 30_000L) R.drawable.forward_30 else R.drawable.forward_10
-    // ExoPlayer's own seekBack()/seekForward() use the increment fixed at player creation
-    // time (MusicService), which can't be changed at runtime — so the amount is applied
-    // here instead, replicating the same offset-and-clamp behavior Player.seekBack() does.
-    val onSeekBack: () -> Unit = {
-        val player = playerConnection.player
-        player.seekTo((player.currentPosition - seekIncrement.backMs).coerceAtLeast(0))
-    }
-    val onSeekForward: () -> Unit = {
-        val player = playerConnection.player
-        val duration = player.duration
-        var target = player.currentPosition + seekIncrement.forwardMs
-        if (duration != C.TIME_UNSET) target = target.coerceAtMost(duration)
-        player.seekTo(target)
-    }
-
     var position by rememberSaveable(playbackState) {
         mutableLongStateOf(playerConnection.player.currentPosition)
     }
@@ -358,95 +266,54 @@ fun BottomSheetPlayer(
         mutableStateOf<Long?>(null)
     }
 
-    var gradientColors by remember {
-        mutableStateOf<List<Color>>(emptyList())
-    }
-
-    var changeColor by remember {
-        mutableStateOf(false)
-    }
-
-    LaunchedEffect(mediaMetadata, playerBackground, darkTheme, useBlackBackground) {
-        if (useBlackBackground) {
-            gradientColors = listOf(Color.Black, Color.Black)
-        } else if (playerBackground == PlayerBackgroundStyle.GRADIENT) {
-            withContext(Dispatchers.IO) {
-                val result =
-                    (
-                        context.imageLoader
-                            .execute(
-                                ImageRequest
-                                    .Builder(context)
-                                    .data(mediaMetadata?.thumbnailUrl)
-                                    .allowHardware(false)
-                                    .build(),
-                            ).drawable as? BitmapDrawable
-                    )?.bitmap?.extractGradientColors(
-                        darkTheme =
-                            darkTheme == DarkMode.ON || (darkTheme == DarkMode.AUTO && isSystemInDarkTheme),
-                    )
-
-                result?.let {
-                    gradientColors = it
-                }
-            }
-        } else {
+    // Artwork colours for the Gradient and Animated gradient backgrounds.
+    var gradientColors by remember { mutableStateOf<List<Color>>(emptyList()) }
+    val usesGradient =
+        playerBackground == PlayerBackgroundStyle.GRADIENT || playerBackground == PlayerBackgroundStyle.ANIMATED_GRADIENT
+    LaunchedEffect(artworkUrl, usesGradient) {
+        if (!usesGradient) {
             gradientColors = emptyList()
+            return@LaunchedEffect
+        }
+        withContext(Dispatchers.IO) {
+            val bitmap =
+                (
+                    context.imageLoader
+                        .execute(
+                            ImageRequest
+                                .Builder(context)
+                                .data(artworkUrl)
+                                .allowHardware(false)
+                                .build(),
+                        ).drawable as? BitmapDrawable
+                )?.bitmap
+            // Dark picks keep the white text readable, as Metrolist's gradients always use white.
+            bitmap?.extractGradientColors(darkTheme = true)?.takeIf { it.isNotEmpty() }?.let { gradientColors = it }
         }
     }
 
-    val changeBound = state.expandedBound / 3
+    val hasArtwork = artworkUrl != null
 
-    val hasGradientColours : Boolean = gradientColors.size >= 2
-    val whiteContrastThreshold = 2.0
-    val blackContrastThreshold = 2.0
+    // Metrolist's portrait "Full screen" thumbnail: the cover is drawn behind the whole player
+    // (pinned to the top, zoomed to most of its height) and bleeds down into a blurred, toned
+    // continuation of itself, in place of the background style. Not while the transcript is up,
+    // which needs a plain background to be read against.
+    val transcriptShowing = showTranscript && hasTranscript
+    val isPortrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    val artworkBleed = thumbnailStyle == PlayerThumbnailStyle.FULLSCREEN && isPortrait && hasArtwork && !transcriptShowing
 
-    val whiteGradientContrast : Double = when {
-        hasGradientColours -> {
-            ColorUtils.calculateContrast(
-                gradientColors.first().toArgb(),
-                Color.White.toArgb(),
-            )
+    // Metrolist's text colour per background: white over artwork and gradients, the theme's
+    // on-surface colour over a solid background.
+    val textColor =
+        if (artworkBleed) Color.White else when (playerBackground) {
+            PlayerBackgroundStyle.BLURRED_ARTWORK, PlayerBackgroundStyle.LIQUID ->
+                if (hasArtwork) Color.White else MaterialTheme.colorScheme.onSurface
+            PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.ANIMATED_GRADIENT ->
+                if (gradientColors.isNotEmpty()) Color.White else MaterialTheme.colorScheme.onSurface
+            PlayerBackgroundStyle.SOLID -> MaterialTheme.colorScheme.onSurface
         }
-        else -> whiteContrastThreshold
-    }
-
-    val blackGradientContrast : Double = when {
-        hasGradientColours -> {
-            ColorUtils.calculateContrast(
-                gradientColors.last().toArgb(),
-                Color.Black.toArgb(),
-            )
-        }
-        else -> blackContrastThreshold
-    }
-
-    val onBackgroundColor =
-        when (playerBackground) {
-            PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.onBackground
-            PlayerBackgroundStyle.BLUR -> Color.White
-            PlayerBackgroundStyle.APPLE_MUSIC -> Color.White
-            else -> {
-                when {
-                    hasGradientColours &&
-                            whiteGradientContrast < whiteContrastThreshold &&
-                            blackGradientContrast > blackContrastThreshold -> {
-                        changeColor = true
-                        Color.Black
-                    }
-                    hasGradientColours &&
-                            whiteGradientContrast > whiteContrastThreshold &&
-                            blackGradientContrast < blackContrastThreshold -> {
-                        changeColor = true
-                        Color.White
-                    }
-                    else -> {
-                        changeColor = false
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                }
-            }
-        }
+    // Tonal buttons screen-blend into anything but a solid background, as in Metrolist.
+    val blendControls = artworkBleed || playerBackground != PlayerBackgroundStyle.SOLID
 
     val sleepTimerEnabled =
         remember(playerConnection.service.sleepTimer.triggerTime, playerConnection.service.sleepTimer.pauseWhenSongEnd) {
@@ -475,58 +342,16 @@ fun BottomSheetPlayer(
         mutableStateOf(false)
     }
 
-    var sleepTimerValue by remember {
-        mutableFloatStateOf(30f)
-    }
     if (showSleepTimerDialog) {
-        AlertDialog(
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            onDismissRequest = { showSleepTimerDialog = false },
-            icon = { Icon(painter = painterResource(R.drawable.bedtime), contentDescription = null) },
-            title = { Text(stringResource(R.string.sleep_timer)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSleepTimerDialog = false
-                        playerConnection.service.sleepTimer.start(sleepTimerValue.roundToInt())
-                    },
-                ) {
-                    Text(stringResource(android.R.string.ok))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showSleepTimerDialog = false },
-                ) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = pluralStringResource(R.plurals.minute, sleepTimerValue.roundToInt(), sleepTimerValue.roundToInt()),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-
-                    Slider(
-                        value = sleepTimerValue,
-                        onValueChange = { sleepTimerValue = it },
-                        valueRange = 5f..120f,
-                        steps = (120 - 5) / 5 - 1,
-                    )
-
-                    OutlinedButton(
-                        onClick = {
-                            showSleepTimerDialog = false
-                            playerConnection.service.sleepTimer.start(-1)
-                        },
-                    ) {
-                        Text(stringResource(R.string.end_of_episode))
-                    }
-                }
-            },
+        SleepTimerDialog(
+            sleepTimer = playerConnection.service.sleepTimer,
+            timeLeftMs = sleepTimerTimeLeft,
+            onDismiss = { showSleepTimerDialog = false },
         )
     }
+    // As in Metrolist, the sleep timer buttons always open the dialog; a running timer is
+    // cancelled from there.
+    val onSleepTimerClick: () -> Unit = { showSleepTimerDialog = true }
 
     LaunchedEffect(playbackState) {
         if (playbackState == STATE_READY) {
@@ -542,9 +367,8 @@ fun BottomSheetPlayer(
         mutableStateOf(false)
     }
 
-    // If the currently playing track is an Odyssey episode, "Details" should land on the
-    // same full-screen episode page ODYSSEY_EPISODE_ROUTE reaches from the episode list's
-    // own "Details" menu item, rather than the generic technical info dialog below.
+    // If the currently playing track is an Odyssey episode, "Details" (and tapping the title)
+    // lands on that episode's full page rather than the generic technical info dialog below.
     val odysseyAlbums by odysseyViewModel.albums.collectAsState()
     val currentOdysseyEpisode =
         remember(mediaMetadata, odysseyAlbums) {
@@ -570,9 +394,6 @@ fun BottomSheetPlayer(
             }
         } else if (episode != null) {
             state.collapseSoft()
-            // The player can be opened from anywhere, so the back stack underneath it may
-            // already hold an unrelated episode page (or several). Pop up to the albums
-            // screen first so back from here always lands there instead of on a stale one.
             navController.navigate("odyssey_episode/${Uri.encode(episode.first)}/${episode.second}") {
                 popUpTo(Screens.Home.route)
             }
@@ -642,44 +463,63 @@ fun BottomSheetPlayer(
     val queueSheetState =
         rememberBottomSheetState(
             dismissedBound = 0.dp,
-            collapsedBound = bottomInset + MiniPlayerHeight,
+            collapsedBound = bottomInset + PlayerBottomControlsHeight,
             expandedBound = state.expandedBound,
-            // Unlike the player's own sheet, the queue has no "nothing to show yet" state to
-            // dismiss into — it should always rest collapsed (pull-tab visible) whenever the
-            // player is open. Defaulting to DISMISSED left it animating to 0dp (fully
-            // off-screen) on first composition, so the tab stayed invisible until the user
-            // expanded and collapsed it once, which flips the remembered anchor.
+            // The queue always rests collapsed (its peek visible) whenever the player is open.
             initialAnchor = COLLAPSED_ANCHOR,
         )
 
-    val miniPlayerStyle by rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.DEFAULT)
+    val miniPlayerStyle by rememberEnumPreference(MiniPlayerStyleKey, defaultValue = MiniPlayerStyle.EXPRESSIVE)
+    val seekIncrement by rememberEnumPreference(SeekIncrementKey, defaultValue = SeekIncrement.OFF)
     val isFloatingMiniPlayer = miniPlayerStyle != MiniPlayerStyle.DEFAULT
+
+    val onMoreClick: () -> Unit = {
+        mediaMetadata?.let { metadata ->
+            menuState.show {
+                PlayerMenu(
+                    mediaMetadata = metadata,
+                    navController = navController,
+                    playerBottomSheetState = state,
+                    viewModel = odysseyViewModel,
+                    onShowDetailsDialog = onShowDetails,
+                    onDismiss = menuState::dismiss,
+                )
+            }
+        }
+    }
+    // Shares the episode's club page; a secret episode has none, so there's no share button.
+    val onShareClick: (() -> Unit)? =
+        mediaMetadata?.id?.takeUnless { isSecretEpisodeId(it) }?.let { id ->
+            {
+                val intent =
+                    Intent().apply {
+                        action = Intent.ACTION_SEND
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "https://app.adventuresinodyssey.com/content/$id")
+                    }
+                context.startActivity(Intent.createChooser(intent, null))
+            }
+        }
+    val onToggleTranscript: (() -> Unit)? = if (hasTranscript) ({ showTranscript = !showTranscript }) else null
+
+    val solidColor =
+        if (useBlackBackground) Color.Black else MaterialTheme.colorScheme.surfaceContainer
 
     BottomSheet(
         state = state,
         modifier = modifier,
-        // Floating mini player styles sit on top of the screen behind them, so the
-        // collapsed backdrop fades in from fully transparent as the sheet expands, using
-        // the same progress curve BottomSheet already uses to fade the expanded content in
-        // (so the two stay in sync and there's no abrupt pop when collapsing/expanding).
         brushBackgroundColor = rememberPlayerSheetBrush(
             state = state,
             isFloatingMiniPlayer = isFloatingMiniPlayer,
-            hasGradientColours = hasGradientColours,
-            changeBound = changeBound,
-            gradientColors = gradientColors,
+            color = solidColor,
         ),
         onDismiss = {
             playerConnection.player.stop()
             playerConnection.player.clearMediaItems()
         },
         collapsedContent = {
-            // Providers instead of raw values: position ticks every 100ms while playing, and
-            // reading it here (or as a plain parameter deeper down) would force MiniPlayer's
-            // whole subtree — including the notably heavier Modern/Apple styles' gradients,
-            // borders, and library lookups — to recompose every tick. Deferring the read into
-            // these lambdas means only the leaf progress-drawing code re-evaluates on each
-            // tick, which is what made expand/collapse feel laggy specifically on those styles.
+            // Providers rather than values, so the 100ms position ticks only recompose the
+            // mini player's progress drawing.
             MiniPlayer(
                 positionProvider = { position },
                 durationProvider = { duration },
@@ -687,807 +527,258 @@ fun BottomSheetPlayer(
             )
         },
     ) {
-        if (playerBackground == PlayerBackgroundStyle.BLUR && !useBlackBackground) {
-            AsyncImage(
-                model = mediaMetadata?.thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .blur(80.dp),
-            )
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f)),
-            )
-        } else if (playerBackground == PlayerBackgroundStyle.APPLE_MUSIC) {
-            // Layer 1: full-bleed, heavily blurred artwork behind everything, for ambient
-            // color that fills the whole screen.
-            AsyncImage(
-                model = mediaMetadata?.thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .blur(120.dp),
-            )
-
-            // Layer 2: crisp, uncropped artwork that acts as the visible cover for this
-            // style, covering the blurred layer beneath. It's feathered into the blur at
-            // the bottom edge so there's no hard seam. Because this is already the cover,
-            // the player's own Thumbnail is hidden while this background is active (see
-            // `showArtwork = false` at the Thumbnail call sites) so it isn't drawn twice.
-            AsyncImage(
-                model = mediaMetadata?.thumbnailUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.65f)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush =
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Black, Color.Black, Color.Transparent),
-                                    ),
-                                blendMode = BlendMode.DstIn,
-                            )
-                        },
-            )
-
-            // Layer 3: subtle dark gradient for depth and text contrast.
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.05f),
-                                    Color.Black.copy(alpha = 0.4f),
-                                ),
-                            ),
-                        ),
-            )
-        }
-
-        val controlsContent: @Composable ColumnScope.(MediaMetadata) -> Unit = { mediaMetadata ->
-            val isLiked = rememberEpisodeLiked(odysseyViewModel, mediaMetadata.id)
-
-            val playPauseRoundness by animateDpAsState(
-                targetValue = if (isPlaying) 24.dp else 36.dp,
-                animationSpec = tween(durationMillis = 90, easing = LinearEasing),
-                label = "playPauseRoundness",
-            )
-
-            Row(
-                horizontalArrangement =
-                    when (playerTextAlignment) {
-                        PlayerTextAlignment.SIDED -> Arrangement.Start
-                        PlayerTextAlignment.CENTER -> Arrangement.Center
-                    },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding),
-            ) {
-                AnimatedContent(
-                    targetState = mediaMetadata.title,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "",
-                ) { title ->
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = onBackgroundColor,
-                        modifier =
-                            titleClickModifier
-                                .basicMarquee()
-                    )
+        // Background
+        if (artworkBleed) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
+                Crossfade(
+                    targetState = artworkUrl,
+                    animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
+                    label = "fullscreenArtwork",
+                ) { url ->
+                    if (url != null) {
+                        // Metrolist requests the cover at the player's width by its default
+                        // seam height (0.66 of the player), filling that box.
+                        val artwork = rememberFullscreenArtworkBitmap(url, IntSize(viewport.width, (viewport.height * 0.66f).roundToInt()))
+                        FullscreenArtworkBleed(url = url, artwork = artwork, viewport = viewport)
+                    }
                 }
             }
-
-            Spacer(Modifier.height(6.dp))
-
-            Row(
-                horizontalArrangement =
-                    when (playerTextAlignment) {
-                        PlayerTextAlignment.SIDED -> Arrangement.Start
-                        PlayerTextAlignment.CENTER -> Arrangement.Center
-                    },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding)
-                        .then(if (onArtistClick != null) Modifier.clickable(onClick = onArtistClick) else Modifier),
-            ) {
-                mediaMetadata.artists.fastForEachIndexed { index, artist ->
-                    AnimatedContent(
-                        targetState = artist.name,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "",
-                    ) { name ->
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = onBackgroundColor,
-                            maxLines = 1,
+        } else when (playerBackground) {
+            PlayerBackgroundStyle.BLURRED_ARTWORK -> {
+                if (hasArtwork) {
+                    Crossfade(
+                        targetState = artworkUrl,
+                        animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
+                        label = "blurredArtwork",
+                    ) { url ->
+                        AsyncImage(
+                            model = url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().blur(150.dp),
                         )
                     }
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)))
+                }
+            }
+            PlayerBackgroundStyle.GRADIENT, PlayerBackgroundStyle.ANIMATED_GRADIENT ->
+                GradientBackground(
+                    colors = gradientColors,
+                    animate = playerBackground == PlayerBackgroundStyle.ANIMATED_GRADIENT && state.isExpanded,
+                )
+            PlayerBackgroundStyle.LIQUID ->
+                if (hasArtwork) {
+                    LiquidBackground(
+                        artworkUrl = artworkUrl,
+                        animate = state.isExpanded && isPlaying,
+                    )
+                }
+            PlayerBackgroundStyle.SOLID -> {}
+        }
 
-                    if (index != mediaMetadata.artists.lastIndex) {
-                        AnimatedContent(
-                            targetState = ", ",
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "",
-                        ) { comma ->
-                            Text(
-                                text = comma,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = onBackgroundColor,
-                            )
-                        }
+        val isEnded = playbackState == STATE_ENDED
+        val onTogglePlay: () -> Unit = {
+            if (isEnded) {
+                playerConnection.player.seekTo(0, 0)
+                playerConnection.player.playWhenReady = true
+            } else {
+                playerConnection.player.togglePlayPause()
+            }
+        }
+
+        // Seek back / forward either side of play-pause, on every player style, when turned on.
+        // ExoPlayer's own seekBack()/seekForward() use an increment fixed when the player was
+        // built, so the offset (clamped to the episode) is applied here instead.
+        val seekButtons = remember(seekIncrement) {
+            if (seekIncrement == SeekIncrement.OFF) {
+                null
+            } else {
+                SeekButtons(
+                    backIcon = if (seekIncrement.backMs == 30_000L) R.drawable.replay_30 else R.drawable.replay_10,
+                    forwardIcon = if (seekIncrement.forwardMs == 30_000L) R.drawable.forward_30 else R.drawable.forward_10,
+                    backLabel = "Back ${seekIncrement.backMs / 1000} seconds",
+                    forwardLabel = "Forward ${seekIncrement.forwardMs / 1000} seconds",
+                    onSeekBack = {
+                        val player = playerConnection.player
+                        player.seekTo((player.currentPosition - seekIncrement.backMs).coerceAtLeast(0))
+                    },
+                    onSeekForward = {
+                        val player = playerConnection.player
+                        var target = player.currentPosition + seekIncrement.forwardMs
+                        val length = player.duration
+                        if (length != C.TIME_UNSET && length > 0) target = target.coerceAtMost(length)
+                        player.seekTo(target)
+                    },
+                )
+            }
+        }
+
+        val controlsContent: @Composable ColumnScope.(MediaMetadata) -> Unit = { metadata ->
+            val isLiked = rememberEpisodeLiked(odysseyViewModel, metadata.id)
+            val onToggleLike = { odysseyViewModel.setEpisodeLiked(metadata.id, !isLiked) }
+            val isClassic = playerType == PlayerStyle.CLASSIC
+
+            // Title and episode group, with share + like (Classic: share + more circles).
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PlayerHorizontalPadding),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val titleFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                    AnimatedContent(
+                        targetState = metadata.title,
+                        transitionSpec = { fadeIn(titleFade) togetherWith fadeOut(titleFade) },
+                        label = "playerTitle",
+                    ) { title ->
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = titleClickModifier.basicMarquee(initialDelayMillis = 3000),
+                        )
                     }
+                    Text(
+                        text = metadata.artists.joinToString { it.name },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = textColor.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (onArtistClick != null) Modifier.clickable(onClick = onArtistClick) else Modifier,
+                    )
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                if (isClassic) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (onShareClick != null) {
+                            ClassicCircleButton(R.drawable.ml_share, "Share", onShareClick, textColor)
+                        }
+                        ClassicCircleButton(R.drawable.ml_more_vert, "More options", onMoreClick, textColor)
+                    }
+                } else {
+                    PlayerLikeShareButtons(
+                        isLiked = isLiked,
+                        onLikeClick = onToggleLike,
+                        onShareClick = onShareClick,
+                        blendWithBackground = blendControls,
+                    )
                 }
             }
 
             Spacer(Modifier.height(12.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding),
-            ) {
-                Spacer(modifier = Modifier.weight(1f))
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier =
-                        Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .clickable {
-                                odysseyViewModel.setEpisodeLiked(mediaMetadata.id, !isLiked)
-                            },
-                ) {
-                    Image(
-                        painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
-                        contentDescription = null,
-                        colorFilter =
-                            ColorFilter.tint(
-                                if (isLiked) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                },
-                            ),
-                        modifier =
-                            Modifier
-                                .align(Alignment.Center)
-                                .size(24.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier =
-                        Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.secondaryContainer),
-                ) {
-                    AnimatedContent(
-                        label = "sleepTimer",
-                        targetState = sleepTimerEnabled,
-                    ) { sleepTimerEnabled ->
-                        if (sleepTimerEnabled) {
-                            Text(
-                                text = makeTimeString(sleepTimerTimeLeft),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = onBackgroundColor,
-                                maxLines = 1,
-                                modifier =
-                                    Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable(onClick = playerConnection.service.sleepTimer::clear)
-                                        .basicMarquee(),
-                            )
-                        } else {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                                        .clickable {
-                                            showSleepTimerDialog = true
-                                        },
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.bedtime),
-                                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSecondaryContainer),
-                                    contentDescription = null,
-                                    modifier =
-                                        Modifier
-                                            .align(Alignment.Center)
-                                            .size(24.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier =
-                        Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .clickable {
-                                menuState.show {
-                                    PlayerMenu(
-                                        mediaMetadata = mediaMetadata,
-                                        navController = navController,
-                                        playerBottomSheetState = state,
-                                        viewModel = odysseyViewModel,
-                                        onShowDetailsDialog = onShowDetails,
-                                        onDismiss = menuState::dismiss,
-                                    )
-                                }
-                            },
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.more_horiz),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSecondaryContainer),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            when (sliderStyle) {
-                SliderStyle.SQUIGGLY -> {
-                    SquigglySlider(
-                        value = (sliderPosition ?: position).toFloat(),
-                        valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
-                        onValueChange = {
-                            sliderPosition = it.toLong()
-                        },
-                        onValueChangeFinished = {
-                            sliderPosition?.let {
-                                playerConnection.player.seekTo(it)
-                                position = it
-                            }
-                            sliderPosition = null
-                        },
-                        modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
-                        squigglesSpec =
-                            SquigglySlider.SquigglesSpec(
-                                amplitude = if (isPlaying) (2.dp).coerceAtLeast(2.dp) else 0.dp,
-                                strokeWidth = 3.dp,
-                            ),
-                    )
-                }
-
-                SliderStyle.DEFAULT -> {
-                    Slider(
-                        value = (sliderPosition ?: position).toFloat(),
-                        valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
-                        onValueChange = {
-                            sliderPosition = it.toLong()
-                        },
-                        onValueChangeFinished = {
-                            sliderPosition?.let {
-                                playerConnection.player.seekTo(it)
-                                position = it
-                            }
-                            sliderPosition = null
-                        },
-                        modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding + 4.dp),
-            ) {
-                Text(
-                    text = makeTimeString(sliderPosition ?: position),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = onBackgroundColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Text(
-                    text = if (duration != C.TIME_UNSET) makeTimeString(duration) else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = onBackgroundColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    ResizableIconButton(
-                        icon = seekBackIcon,
-                        color = onBackgroundColor,
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .padding(4.dp)
-                                .align(Alignment.Center),
-                        onClick = onSeekBack,
-                    )
-                }
-
-                Box(modifier = Modifier.weight(1f)) {
-                    ResizableIconButton(
-                        icon = R.drawable.skip_previous,
-                        enabled = canSkipPrevious,
-                        color = onBackgroundColor,
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .align(Alignment.Center),
-                        onClick = playerConnection::seekToPrevious,
-                    )
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                Box(
-                    modifier =
-                        Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(playPauseRoundness))
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .clickable {
-                                if (playbackState == STATE_ENDED) {
-                                    playerConnection.player.seekTo(0, 0)
-                                    playerConnection.player.playWhenReady = true
-                                } else {
-                                    playerConnection.player.togglePlayPause()
-                                }
-                            },
-                ) {
-                    Image(
-                        painter =
-                            painterResource(
-                                if (playbackState ==
-                                    STATE_ENDED
-                                ) {
-                                    R.drawable.replay
-                                } else if (isPlaying) {
-                                    R.drawable.pause
-                                } else {
-                                    R.drawable.play
-                                },
-                            ),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSecondaryContainer),
-                        modifier =
-                            Modifier
-                                .align(Alignment.Center)
-                                .size(36.dp),
-                    )
-                }
-
-                Spacer(Modifier.width(8.dp))
-
-                Box(modifier = Modifier.weight(1f)) {
-                    ResizableIconButton(
-                        icon = R.drawable.skip_next,
-                        enabled = canSkipNext,
-                        color = onBackgroundColor,
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .align(Alignment.Center),
-                        onClick = playerConnection::seekToNext,
-                    )
-                }
-
-                Box(modifier = Modifier.weight(1f)) {
-                    ResizableIconButton(
-                        icon = seekForwardIcon,
-                        color = onBackgroundColor,
-                        modifier =
-                            Modifier
-                                .size(32.dp)
-                                .padding(4.dp)
-                                .align(Alignment.Center),
-                        onClick = onSeekForward,
-                    )
-                }
-            }
-        }
-
-        val playerAppleContent: @Composable ColumnScope.(MediaMetadata) -> Unit = { metadata ->
-            val isLiked = rememberEpisodeLiked(odysseyViewModel, metadata.id)
-
-            val audioContext = LocalContext.current
-            val audioManager =
-                remember { audioContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-            val maxSystemVolume =
-                remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
-            var systemVolume by remember {
-                mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxSystemVolume)
-            }
-            var bluetoothDeviceName by remember { mutableStateOf(getConnectedBluetoothDeviceName(audioContext)) }
-
-            DisposableEffect(Unit) {
-                fun refreshAudioState() {
-                    systemVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxSystemVolume
-                    bluetoothDeviceName = getConnectedBluetoothDeviceName(audioContext)
-                }
-                val receiver =
-                    object : BroadcastReceiver() {
-                        override fun onReceive(
-                            receiverContext: Context,
-                            intent: Intent,
-                        ) = refreshAudioState()
-                    }
-                val filter =
-                    IntentFilter().apply {
-                        addAction(AudioManager.ACTION_HEADSET_PLUG)
-                        addAction("android.bluetooth.adapter.action.STATE_CHANGED")
-                        addAction("android.bluetooth.device.action.ACL_CONNECTED")
-                        addAction("android.bluetooth.device.action.ACL_DISCONNECTED")
-                        addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-                        // Fired whenever any stream's volume changes, by any means (hardware
-                        // keys, another app, a connected device's own controls) — keeps the
-                        // slider in sync both ways instead of only app-to-device.
-                        addAction("android.media.VOLUME_CHANGED_ACTION")
-                    }
-                ContextCompat.registerReceiver(audioContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-                val audioDeviceCallback =
-                    object : AudioDeviceCallback() {
-                        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refreshAudioState()
-
-                        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refreshAudioState()
-                    }
-                audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
-                onDispose {
-                    audioContext.unregisterReceiver(receiver)
-                    audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
-                }
-            }
-
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = metadata.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = onBackgroundColor,
-                            modifier = titleClickModifier.basicMarquee(),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = metadata.artists.joinToString { it.name },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = onBackgroundColor.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = if (onArtistClick != null) Modifier.clickable(onClick = onArtistClick) else Modifier,
-                        )
-                    }
-
-                    Spacer(Modifier.width(12.dp))
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier =
-                            Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(onBackgroundColor.copy(alpha = 0.1f))
-                                .clickable {
-                                    if (sleepTimerEnabled) {
-                                        playerConnection.service.sleepTimer.clear()
-                                    } else {
-                                        showSleepTimerDialog = true
-                                    }
-                                },
-                    ) {
-                        if (sleepTimerEnabled) {
-                            Text(
-                                text = makeTimeString(sleepTimerTimeLeft),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = onBackgroundColor,
-                                maxLines = 1,
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(R.drawable.bedtime),
-                                contentDescription = null,
-                                tint = onBackgroundColor,
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier =
-                            Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(onBackgroundColor.copy(alpha = 0.1f))
-                                .clickable {
-                                    menuState.show {
-                                        PlayerMenu(
-                                            mediaMetadata = metadata,
-                                            navController = navController,
-                                            playerBottomSheetState = state,
-                                            viewModel = odysseyViewModel,
-                                            onShowDetailsDialog = onShowDetails,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                    }
-                                },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.more_horiz),
-                            contentDescription = null,
-                            tint = onBackgroundColor,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                val v2CurrentPos = sliderPosition ?: position
-                val timelineDurationMs = if (duration == C.TIME_UNSET) 0L else duration
-                ApplePillSlider(
-                    progress = if (timelineDurationMs > 0) v2CurrentPos.toFloat() / timelineDurationMs else 0f,
-                    onProgressChange = { fraction -> sliderPosition = (fraction * timelineDurationMs).toLong() },
-                    onProgressChangeFinished = {
+            // Progress bar and times. Classic tints the bar with the text colour.
+            val progressColor = if (isClassic) textColor else MaterialTheme.colorScheme.primary
+            val inactiveColor = progressColor.copy(alpha = progressColor.alpha * (77f / 255f))
+            val durationMs = if (duration == C.TIME_UNSET || duration <= 0L) 0L else duration
+            val shownPosition = sliderPosition ?: position
+            Column(Modifier.padding(horizontal = PlayerHorizontalPadding)) {
+                PlaybackProgressSlider(
+                    value = if (durationMs > 0) (shownPosition.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { fraction -> sliderPosition = (fraction * durationMs).toLong() },
+                    onValueChangeFinished = {
                         sliderPosition?.let {
                             playerConnection.player.seekTo(it)
                             position = it
                         }
                         sliderPosition = null
                     },
-                    color = onBackgroundColor,
-                    modifier = Modifier.fillMaxWidth(),
+                    isPlaying = isPlaying,
+                    enabled = durationMs > 0,
+                    style = sliderStyle,
+                    trackThicknessDp = sliderThickness.coerceIn(2f, 10f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = progressColor,
+                        activeTrackColor = progressColor,
+                        inactiveTrackColor = inactiveColor,
+                        disabledThumbColor = progressColor,
+                        disabledActiveTrackColor = progressColor,
+                        disabledInactiveTrackColor = inactiveColor,
+                    ),
                 )
                 Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = makeTimeString(v2CurrentPos),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = onBackgroundColor.copy(alpha = 0.7f),
+                        text = makeTimeString(shownPosition),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = textColor.copy(alpha = 0.75f),
                     )
                     Text(
-                        text = if (duration != C.TIME_UNSET) "-" + makeTimeString((duration - v2CurrentPos).coerceAtLeast(0L)) else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = onBackgroundColor.copy(alpha = 0.7f),
+                        text = if (durationMs > 0) makeTimeString(durationMs) else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = textColor.copy(alpha = 0.75f),
                     )
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        ResizableIconButton(
-                            icon = seekBackIcon,
-                            color = onBackgroundColor,
-                            modifier = Modifier.size(28.dp),
-                            onClick = onSeekBack,
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(56.dp),
-                    ) {
-                        ResizableIconButton(
-                            icon = R.drawable.skip_previous,
-                            enabled = canSkipPrevious,
-                            color = onBackgroundColor,
-                            modifier = Modifier.size(36.dp),
-                            onClick = playerConnection::seekToPrevious,
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier =
-                            Modifier
-                                .size(80.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (playbackState == STATE_ENDED) {
-                                        playerConnection.player.seekTo(0, 0)
-                                        playerConnection.player.playWhenReady = true
-                                    } else {
-                                        playerConnection.player.togglePlayPause()
-                                    }
-                                },
-                    ) {
-                        Icon(
-                            painter =
-                                painterResource(
-                                    if (playbackState == STATE_ENDED) {
-                                        R.drawable.replay
-                                    } else if (isPlaying) {
-                                        R.drawable.pause
-                                    } else {
-                                        R.drawable.play
-                                    },
-                                ),
-                            contentDescription = null,
-                            tint = onBackgroundColor,
-                            modifier = Modifier.size(64.dp),
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(56.dp),
-                    ) {
-                        ResizableIconButton(
-                            icon = R.drawable.skip_next,
-                            enabled = canSkipNext,
-                            color = onBackgroundColor,
-                            modifier = Modifier.size(36.dp),
-                            onClick = playerConnection::seekToNext,
-                        )
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        ResizableIconButton(
-                            icon = seekForwardIcon,
-                            color = onBackgroundColor,
-                            modifier = Modifier.size(28.dp),
-                            onClick = onSeekForward,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.volume_down),
-                        contentDescription = null,
-                        tint = onBackgroundColor.copy(alpha = 0.7f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    ApplePillSlider(
-                        progress = systemVolume,
-                        onProgressChange = { fraction ->
-                            systemVolume = fraction
-                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (fraction * maxSystemVolume).toInt(), 0)
-                        },
-                        color = onBackgroundColor,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        painter = painterResource(R.drawable.volume_up),
-                        contentDescription = null,
-                        tint = onBackgroundColor.copy(alpha = 0.7f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    IconButton(
-                        onClick = { odysseyViewModel.setEpisodeLiked(metadata.id, !isLiked) },
-                        onLongClick = {},
-                    ) {
-                        Icon(
-                            painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
-                            contentDescription = null,
-                            tint = if (isLiked) MaterialTheme.colorScheme.primary else onBackgroundColor.copy(alpha = 0.6f),
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            painter = painterResource(if (bluetoothDeviceName != null) R.drawable.headphones else R.drawable.speaker),
-                            contentDescription = null,
-                            tint = onBackgroundColor.copy(alpha = 0.6f),
-                        )
-                        bluetoothDeviceName?.let { name ->
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = onBackgroundColor.copy(alpha = 0.6f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 84.dp),
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { queueSheetState.expandSoft() },
-                        onLongClick = {},
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.queue_music),
-                            contentDescription = null,
-                            tint = onBackgroundColor.copy(alpha = 0.6f),
-                        )
-                    }
                 }
             }
+
+            Spacer(Modifier.height(8.dp))
+
+            when (playerType) {
+                PlayerStyle.MODERN ->
+                    ModernPlayerControls(
+                        isPlaying = isPlaying,
+                        isEnded = isEnded,
+                        canSkipPrevious = canSkipPrevious,
+                        canSkipNext = canSkipNext,
+                        onSkipPrevious = playerConnection::seekToPrevious,
+                        onTogglePlay = onTogglePlay,
+                        onSkipNext = playerConnection::seekToNext,
+                        blendWithBackground = blendControls,
+                        useRoundedRect = roundedRectPlayButton,
+                        seekButtons = seekButtons,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PlayerHorizontalPadding),
+                    )
+
+                PlayerStyle.VINTAGE ->
+                    VintagePlayerControls(
+                        isPlaying = isPlaying,
+                        isEnded = isEnded,
+                        canSkipPrevious = canSkipPrevious,
+                        canSkipNext = canSkipNext,
+                        onSkipPrevious = playerConnection::seekToPrevious,
+                        onTogglePlay = onTogglePlay,
+                        onSkipNext = playerConnection::seekToNext,
+                        color = textColor,
+                        seekButtons = seekButtons,
+                        modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                    )
+
+                PlayerStyle.CLASSIC ->
+                    ClassicPlayerControls(
+                        isPlaying = isPlaying,
+                        isEnded = isEnded,
+                        repeatMode = repeatMode,
+                        isLiked = isLiked,
+                        canSkipPrevious = canSkipPrevious,
+                        canSkipNext = canSkipNext,
+                        onToggleRepeat = playerConnection.player::toggleRepeatMode,
+                        onSkipPrevious = playerConnection::seekToPrevious,
+                        onTogglePlay = onTogglePlay,
+                        onSkipNext = playerConnection::seekToNext,
+                        onToggleLike = onToggleLike,
+                        color = textColor,
+                        seekButtons = seekButtons,
+                        modifier = Modifier.padding(horizontal = PlayerHorizontalPadding),
+                    )
+            }
         }
+
+        val fullscreenArt = thumbnailStyle == PlayerThumbnailStyle.FULLSCREEN
 
         when (LocalConfiguration.current.orientation) {
             Configuration.ORIENTATION_LANDSCAPE -> {
@@ -1503,10 +794,9 @@ fun BottomSheetPlayer(
                     ) {
                         Thumbnail(
                             sliderPositionProvider = { sliderPosition },
+                            artworkUrl = artworkUrl,
                             modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
-                            changeColor = changeColor,
-                            color = onBackgroundColor,
-                            showArtwork = playerBackground != PlayerBackgroundStyle.APPLE_MUSIC,
+                            color = textColor,
                         )
                     }
 
@@ -1518,11 +808,7 @@ fun BottomSheetPlayer(
                                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
                     ) {
                         Spacer(Modifier.weight(1f))
-
-                        mediaMetadata?.let {
-                            controlsContent(it)
-                        }
-
+                        mediaMetadata?.let { controlsContent(it) }
                         Spacer(Modifier.weight(1f))
                     }
                 }
@@ -1536,56 +822,46 @@ fun BottomSheetPlayer(
                             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                             .padding(bottom = queueSheetState.collapsedBound),
                 ) {
-                    if (playerStyle == PlayerStyle.DEFAULT) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f),
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Thumbnail(
+                            sliderPositionProvider = { sliderPosition },
+                            artworkUrl = artworkUrl,
+                            modifier = Modifier
+                                .nestedScroll(state.preUpPostDownNestedScrollConnection)
+                                .then(if (fullscreenArt) Modifier else Modifier.padding(top = 48.dp)),
+                            color = textColor,
+                            fullscreen = fullscreenArt,
+                            // The cover itself is drawn as the player's background (see artworkBleed),
+                            // so this is just the touch area for its gestures.
+                            artworkInBackground = artworkBleed,
+                        )
+                        // Metrolist's collapse arrow, top left.
+                        IconButton(
+                            onClick = state::collapseSoft,
+                            colors = IconButtonDefaults.iconButtonColors(
+                                contentColor = if (fullscreenArt && hasArtwork) Color.White else textColor,
+                            ),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .statusBarsPadding()
+                                .padding(start = 8.dp, top = 4.dp),
                         ) {
-                            Thumbnail(
-                                sliderPositionProvider = { sliderPosition },
-                                modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
-                                changeColor = changeColor,
-                                color = onBackgroundColor,
-                                showArtwork = playerBackground != PlayerBackgroundStyle.APPLE_MUSIC,
+                            Icon(
+                                painterResource(R.drawable.ml_keyboard_arrow_down),
+                                contentDescription = "Collapse",
+                                modifier = Modifier.size(28.dp),
                             )
                         }
-
-                        mediaMetadata?.let { controlsContent(it) }
-
-                        Spacer(Modifier.height(24.dp))
-                    } else {
-                        // Weighted spacers on both sides of the thumbnail (instead of a
-                        // weighted thumbnail box) keep the controls pinned to the bottom
-                        // with no dead gap below them, matching vivi's cover layout.
-                        Spacer(Modifier.weight(1f))
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f),
-                        ) {
-                            Thumbnail(
-                                sliderPositionProvider = { sliderPosition },
-                                modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
-                                changeColor = changeColor,
-                                color = onBackgroundColor,
-                                showArtwork = playerBackground != PlayerBackgroundStyle.APPLE_MUSIC,
-                            )
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        mediaMetadata?.let {
-                            when (playerStyle) {
-                                PlayerStyle.APPLE -> playerAppleContent(it)
-                                PlayerStyle.DEFAULT -> {}
-                            }
-                        }
-
-                        Spacer(Modifier.height(24.dp))
                     }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    mediaMetadata?.let { controlsContent(it) }
+
+                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
@@ -1594,13 +870,38 @@ fun BottomSheetPlayer(
             state = queueSheetState,
             playerBottomSheetState = state,
             navController = navController,
-            backgroundColor =
-                if (useBlackBackground) {
-                    Color.Black
+            backgroundColor = if (useBlackBackground) Color.Black else MaterialTheme.colorScheme.surface,
+            onBackgroundColor = textColor,
+            isSleepTimerActive = sleepTimerEnabled,
+            onSleepTimerClick = onSleepTimerClick,
+            peekContent = {
+                val sleepLabel = sleepTimerTimeLeft.takeIf { sleepTimerEnabled }?.toSleepTimerLabel()
+                if (playerType == PlayerStyle.CLASSIC) {
+                    ClassicBottomBar(
+                        sleepTimerLabel = sleepLabel,
+                        onQueueClick = { queueSheetState.expandSoft() },
+                        onSleepTimerClick = onSleepTimerClick,
+                        onTranscriptClick = onToggleTranscript,
+                        color = textColor,
+                    )
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-            onBackgroundColor = onBackgroundColor,
+                    PlayerBottomControls(
+                        onOpenQueue = { queueSheetState.expandSoft() },
+                        isSleepTimerActive = sleepTimerEnabled,
+                        sleepTimerLabel = sleepLabel,
+                        onSleepTimerClick = onSleepTimerClick,
+                        isShuffleOn = shuffleModeEnabled,
+                        onToggleShuffle = { playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled },
+                        isTranscriptVisible = showTranscript,
+                        onTranscriptClick = onToggleTranscript,
+                        repeatMode = repeatMode,
+                        onToggleRepeat = playerConnection.player::toggleRepeatMode,
+                        onMoreClick = onMoreClick,
+                        blendWithBackground = blendControls,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
+            },
         )
     }
 }

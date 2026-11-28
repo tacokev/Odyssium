@@ -1,5 +1,10 @@
 package com.skintclub.odyssey.ui.component
 
+import com.skintclub.odyssey.ui.theme.ComponentShapes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -62,7 +67,7 @@ class MenuState(
 fun BottomSheetMenu(
     modifier: Modifier = Modifier,
     state: MenuState,
-    background: Color = MaterialTheme.colorScheme.surfaceColorAtElevation(NavigationBarDefaults.Elevation),
+    background: Color = MaterialTheme.colorScheme.surfaceContainerLow,
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -89,8 +94,8 @@ fun BottomSheetMenu(
 
     AnimatedVisibility(
         visible = state.isVisible,
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
+        enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+        exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it },
         modifier = modifier,
     ) {
         Column(
@@ -99,9 +104,17 @@ fun BottomSheetMenu(
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                     .padding(top = 48.dp)
-                    .clip(ShapeDefaults.Large.top())
+                    .clip(ComponentShapes.BottomSheet)
                     .background(background),
         ) {
+            // Expressive sheets carry a small grab handle centred at the top.
+            Box(
+                Modifier
+                    .padding(top = 12.dp, bottom = 4.dp)
+                    .size(width = 32.dp, height = 4.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape),
+            )
             state.content(this)
         }
     }

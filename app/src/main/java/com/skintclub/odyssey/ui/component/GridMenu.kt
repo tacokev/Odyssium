@@ -1,5 +1,7 @@
 package com.skintclub.odyssey.ui.component
 
+import com.skintclub.odyssey.ui.theme.ComponentShapes
+import androidx.compose.foundation.background
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -77,7 +79,9 @@ fun LazyGridScope.GridMenuItem(
         Column(
             modifier =
                 modifier
-                    .clip(ShapeDefaults.Large)
+                    .padding(4.dp)
+                    .clip(ComponentShapes.MenuGroup)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .height(GridMenuItemHeight)
                     .clickable(
                         enabled = enabled,

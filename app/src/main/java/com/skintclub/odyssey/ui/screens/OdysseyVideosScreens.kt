@@ -1,5 +1,6 @@
 package com.skintclub.odyssey.ui.screens
 
+import com.skintclub.odyssey.ui.component.shimmer.VideoShelvesPlaceholder
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -85,9 +87,12 @@ fun OdysseyVideosScreen(
     val scrollBehavior = appBarScrollBehavior()
 
     if (shelves.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
+        VideoShelvesPlaceholder(
+            cardWidth = SHELF_CARD_WIDTH,
+            contentPadding = LocalPlayerAwareWindowInsets.current
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
+                .asPaddingValues(),
+        )
     } else {
         LazyColumn(
             contentPadding = LocalPlayerAwareWindowInsets.current

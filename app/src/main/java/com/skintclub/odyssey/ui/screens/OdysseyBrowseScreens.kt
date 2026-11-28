@@ -1,7 +1,10 @@
 package com.skintclub.odyssey.ui.screens
 
+import com.skintclub.odyssey.ui.component.shimmer.CoverGridPlaceholder
+import com.skintclub.odyssey.ui.utils.coverArtKey
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -20,13 +23,11 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +35,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton as PlainIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.CarouselDefaults
+import androidx.compose.material3.carousel.CarouselItemDrawInfo
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +87,7 @@ import com.skintclub.odyssey.ui.component.LocalMenuState
 import com.skintclub.odyssey.ui.menu.OdysseyEpisodeMenu
 import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
+import com.skintclub.odyssey.ui.utils.carouselCaption
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
 import com.skintclub.odyssey.utils.rememberEnumPreference
 import com.skintclub.odyssey.utils.rememberPreference
@@ -110,37 +116,48 @@ fun OdysseyAlbumsScreen(
 
     ScrollToTopOnChange(sortDescending) { gridState.scrollToItem(0) }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(if (albumGridColumns == AlbumGridColumns.THREE) 3 else 2),
-        state = gridState,
-        contentPadding = LocalPlayerAwareWindowInsets.current
-            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
-            .asPaddingValues(),
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-    ) {
-        items(
-            items = albums,
-            // Prefixing with sortDescending changes every key when the order flips, so the
-            // grid treats it as a full item swap instead of trying to keep an existing
-            // key's tile pinned in the viewport (which is what caused the jump-to-bottom).
-            key = { "${sortDescending}_${it.name}" },
-        ) { album ->
-            CoverGridTile(
-                title = album.name,
-                subtitle = "${album.episodes.size} episodes",
-                thumbnailUrl = album.coverUrl,
-                connectedSquare = albumGridConnectedSquares,
-                modifier = Modifier.combinedClickable(
-                    onClick = {
-                        navController.navigate("odyssey_album/${Uri.encode(album.name)}")
-                    },
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                ),
-            )
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
+    if (albums.isEmpty() && isRefreshing) {
+        CoverGridPlaceholder(
+            columns = if (albumGridColumns == AlbumGridColumns.THREE) 3 else 2,
+            contentPadding = LocalPlayerAwareWindowInsets.current
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                .asPaddingValues(),
+        )
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (albumGridColumns == AlbumGridColumns.THREE) 3 else 2),
+            state = gridState,
+            contentPadding = LocalPlayerAwareWindowInsets.current
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
+                .asPaddingValues(),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+        ) {
+            items(
+                items = albums,
+                // Prefixing with sortDescending changes every key when the order flips, so the
+                // grid treats it as a full item swap instead of trying to keep an existing
+                // key's tile pinned in the viewport (which is what caused the jump-to-bottom).
+                key = { "${sortDescending}_${it.name}" },
+            ) { album ->
+                CoverGridTile(
+                    title = album.name,
+                    subtitle = "${album.episodes.size} episodes",
+                    thumbnailUrl = album.coverUrl,
+                    connectedSquare = albumGridConnectedSquares,
+                    sharedKey = coverArtKey(album.name),
+                    modifier = Modifier.animateItem().combinedClickable(
+                        onClick = {
+                            navController.navigate("odyssey_album/${Uri.encode(album.name)}")
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                    ),
+                )
+            }
         }
     }
 
@@ -272,47 +289,56 @@ private fun OdysseySectionedEpisodesScreen(
                     )
                 }
 
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    itemsIndexed(
-                        items = shownEpisodes,
-                        key = { index, episode -> (episode["id"] as? String) ?: index },
-                    ) { index, episode ->
-                        val id = episode["id"] as? String
-                        EpisodeCard(
-                            episode = episode,
-                            isActive = id != null && mediaMetadata?.id == id,
-                            modifier = Modifier.combinedClickable(
-                                onClick = {
-                                    playerConnection.playQueue(
-                                        OdysseyQueue(
-                                            context = context,
-                                            episodes = episodes,
-                                            startIndex = if (sortReversed) episodes.lastIndex - index else index,
-                                        ),
+                // Metrolist-style multi-browse carousel: one large cover, with the
+                // neighbours shrinking and peeking in at the edges.
+                val carouselState = rememberCarouselState { shownEpisodes.size }
+                val carouselFling = CarouselDefaults.multiBrowseFlingBehavior(carouselState)
+                HorizontalMultiBrowseCarousel(
+                    state = carouselState,
+                    flingBehavior = carouselFling,
+                    preferredItemWidth = EpisodeCarouselItemWidth,
+                    itemSpacing = EpisodeCarouselItemSpacing,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(EpisodeCarouselCornerRadius)),
+                ) { index ->
+                    val episode = shownEpisodes[index]
+                    val id = episode["id"] as? String
+                    EpisodeCarouselItem(
+                        episode = episode,
+                        isActive = id != null && mediaMetadata?.id == id,
+                        drawInfo = carouselItemDrawInfo,
+                        artworkModifier = Modifier.maskClip(RoundedCornerShape(EpisodeCarouselCornerRadius)),
+                        modifier = Modifier.combinedClickable(
+                            onClick = {
+                                playerConnection.playQueue(
+                                    OdysseyQueue(
+                                        context = context,
+                                        episodes = episodes,
+                                        startIndex = if (sortReversed) episodes.lastIndex - index else index,
+                                    ),
+                                )
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val location = episodeLocations[id]
+                                menuState.show {
+                                    OdysseyEpisodeMenu(
+                                        navController = navController,
+                                        viewModel = viewModel,
+                                        mediaMetadata = odysseyEpisodeToMediaMetadata(context, episode),
+                                        mediaItem = odysseyEpisodeToMediaItem(context, episode),
+                                        albumName = location?.first,
+                                        episodeIndex = location?.second ?: (if (sortReversed) episodes.lastIndex - index else index),
+                                        isLiked = episode["is_bookmarked"] == true,
+                                        onDismiss = menuState::dismiss,
                                     )
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    val location = episodeLocations[id]
-                                    menuState.show {
-                                        OdysseyEpisodeMenu(
-                                            navController = navController,
-                                            viewModel = viewModel,
-                                            mediaMetadata = odysseyEpisodeToMediaMetadata(context, episode),
-                                            mediaItem = odysseyEpisodeToMediaItem(context, episode),
-                                            albumName = location?.first,
-                                            episodeIndex = location?.second ?: (if (sortReversed) episodes.lastIndex - index else index),
-                                            isLiked = episode["is_bookmarked"] == true,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                    }
-                                },
-                            ),
-                        )
-                    }
+                                }
+                            },
+                        ),
+                    )
                 }
             }
         }
@@ -339,13 +365,20 @@ private fun OdysseySectionedEpisodesScreen(
     )
 }
 
-/** A small cover + title card for [OdysseySectionedEpisodesScreen]'s rows. Deliberately plain (no
- * marquee, no BoxWithConstraints) and decodes its cover at a fixed small size, for the same
- * reasons as [CoverGridTile]. */
+private val EpisodeCarouselItemWidth = 140.dp
+private val EpisodeCarouselItemSpacing = 5.dp
+private val EpisodeCarouselCornerRadius = 12.dp
+
+/** A cover + title item for [OdysseySectionedEpisodesScreen]'s carousels. [artworkModifier] carries
+ * the carousel's mask clip, and [drawInfo] keeps the title under the visible part of the cover,
+ * fading it as the item shrinks at the carousel's edges. Decodes its cover at a fixed small size,
+ * for the same reasons as [CoverGridTile]. */
 @Composable
-private fun EpisodeCard(
+private fun EpisodeCarouselItem(
     episode: Map<String, Any>,
     isActive: Boolean,
+    drawInfo: CarouselItemDrawInfo,
+    artworkModifier: Modifier,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -357,35 +390,39 @@ private fun EpisodeCard(
             .crossfade(false)
             .build()
     }
+    val shape = RoundedCornerShape(EpisodeCarouselCornerRadius)
 
-    Column(modifier = modifier.width(140.dp)) {
+    Column(modifier = modifier.fillMaxWidth()) {
         AsyncImage(
             model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
+            modifier = artworkModifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(ThumbnailCornerRadius))
+                .background(MaterialTheme.colorScheme.secondaryContainer)
                 .then(
                     if (isActive) {
-                        Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(ThumbnailCornerRadius))
+                        Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape)
                     } else {
                         Modifier
                     },
                 ),
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Column(Modifier.carouselCaption(drawInfo)) {
+            Spacer(modifier = Modifier.height(6.dp))
 
-        Text(
-            text = (episode["short_name"] as? String) ?: (episode["name"] as? String).orEmpty(),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+            Text(
+                text = (episode["short_name"] as? String) ?: (episode["name"] as? String).orEmpty(),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -450,6 +487,8 @@ private fun OdysseyGroupingGridScreen(
                 title = grouping.name,
                 subtitle = "${grouping.contentList.count { isPlayableContent(it) }} episodes",
                 thumbnailUrl = grouping.imageUrl,
+                // Flies into the header of the grouping page it opens, as the albums grid does.
+                sharedKey = coverArtKey(grouping.name),
                 modifier = Modifier.combinedClickable(
                     onClick = {
                         navController.navigate("odyssey_grouping/${Uri.encode(grouping.id)}")
