@@ -153,7 +153,10 @@ class MusicService :
         }
 
     private val normalizeFactor = MutableStateFlow(1f)
-    val playerVolume = MutableStateFlow(dataStore.get(PlayerVolumeKey, 1f).coerceIn(0f, 1f))
+    // Lazy: the settings can't be read while the service is being constructed, before it has a
+    // context. That only worked when the app had opened them first; Android can start this
+    // service on its own (media resumption, a Bluetooth play button...), and then it crashed.
+    val playerVolume by lazy { MutableStateFlow(dataStore.get(PlayerVolumeKey, 1f).coerceIn(0f, 1f)) }
 
     lateinit var sleepTimer: SleepTimer
 

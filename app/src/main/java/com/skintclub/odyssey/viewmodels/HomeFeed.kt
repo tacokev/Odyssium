@@ -65,8 +65,14 @@ object HomeFeedSnapshot {
 
     fun load(context: Context): HomeFeed =
         runCatching { gson.fromJson(file(context).readText(), HomeFeed::class.java) }.getOrNull()
-            // Gson skips Kotlin's null checks, so an unreadable field could come back null.
-            ?.let { HomeFeed(it.banners.orEmpty(), it.newContent.orEmpty()) }
+            // Gson skips Kotlin's null checks and generic types, so a field could come back null,
+            // or a list of something else (a copy saved by a build with different field names).
+            ?.let { feed ->
+                HomeFeed(
+                    banners = feed.banners.orEmpty().filterIsInstance<ClubBanner>(),
+                    newContent = feed.newContent.orEmpty().filterIsInstance<ClubContent>(),
+                )
+            }
             ?: HomeFeed()
 
     fun save(context: Context, feed: HomeFeed) {

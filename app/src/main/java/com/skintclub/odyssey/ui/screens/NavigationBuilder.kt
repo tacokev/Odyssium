@@ -1,5 +1,6 @@
 package com.skintclub.odyssey.ui.screens
 
+import android.annotation.SuppressLint
 import androidx.compose.runtime.CompositionLocalProvider
 import com.skintclub.odyssey.ui.utils.LocalNavAnimatedVisibilityScope
 import androidx.compose.foundation.background
@@ -273,6 +274,8 @@ private fun NavGraphBuilder.screen(
     // be seen anyway) it stops taking touches, while still drawing and staying attached so its
     // shared cover keeps flying back. A predictive back gesture still being dragged is left alone.
     val transition = this@composable.transition
+    // isSeeking is @RestrictTo, but it's the only way to tell a predictive back drag from a committed exit.
+    @SuppressLint("RestrictedApi")
     val leaving = transition.targetState == EnterExitState.PostExit && !transition.isSeeking
     var passTouchesThrough by remember { mutableStateOf(false) }
     LaunchedEffect(leaving) {
