@@ -56,9 +56,9 @@ fun RandomizerPager(
             }
         }
     }
-    // A new pick moves the history; slide to it. (A swipe settling moves it too, but to the
-    // page already showing, so there's nothing to do.)
-    LaunchedEffect(history.position, picks.size) {
+    // Only a fresh pick slides. Swipes move the history's position too, and while one is still
+    // settling the pager is moving, which would look just like a pick in need of a slide.
+    LaunchedEffect(history.pickCount) {
         val target = history.position
         if (target < 0 || target == pagerState.settledPage && !pagerState.isScrollInProgress) return@LaunchedEffect
         slideTarget[0] = target
