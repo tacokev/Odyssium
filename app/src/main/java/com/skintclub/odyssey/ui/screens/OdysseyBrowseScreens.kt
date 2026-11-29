@@ -70,9 +70,6 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubGrouping
 import com.skintclub.odyssey.club.isPlayableContent
-import com.skintclub.odyssey.constants.AlbumGridColumns
-import com.skintclub.odyssey.constants.AlbumGridColumnsKey
-import com.skintclub.odyssey.constants.AlbumGridConnectedSquaresKey
 import com.skintclub.odyssey.constants.CollectionsSortReversedKey
 import com.skintclub.odyssey.constants.EpisodesSortReversedKey
 import com.skintclub.odyssey.constants.PodcastsSortReversedKey
@@ -89,7 +86,6 @@ import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
 import com.skintclub.odyssey.ui.utils.carouselCaption
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
-import com.skintclub.odyssey.utils.rememberEnumPreference
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 import kotlinx.coroutines.flow.drop
@@ -111,22 +107,20 @@ fun OdysseyAlbumsScreen(
     val sortDescending by viewModel.sortDescending.collectAsState()
     val gridState = rememberLazyGridState()
     val scrollBehavior = appBarScrollBehavior()
-    val albumGridColumns by rememberEnumPreference(AlbumGridColumnsKey, defaultValue = AlbumGridColumns.TWO)
-    val albumGridConnectedSquares by rememberPreference(AlbumGridConnectedSquaresKey, defaultValue = false)
 
     ScrollToTopOnChange(sortDescending) { gridState.scrollToItem(0) }
 
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     if (albums.isEmpty() && isRefreshing) {
         CoverGridPlaceholder(
-            columns = if (albumGridColumns == AlbumGridColumns.THREE) 3 else 2,
+            columns = 2,
             contentPadding = LocalPlayerAwareWindowInsets.current
                 .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                 .asPaddingValues(),
         )
     } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(if (albumGridColumns == AlbumGridColumns.THREE) 3 else 2),
+            columns = GridCells.Fixed(2),
             state = gridState,
             contentPadding = LocalPlayerAwareWindowInsets.current
                 .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
@@ -146,7 +140,6 @@ fun OdysseyAlbumsScreen(
                     title = album.name,
                     subtitle = "${album.episodes.size} episodes",
                     thumbnailUrl = album.coverUrl,
-                    connectedSquare = albumGridConnectedSquares,
                     sharedKey = coverArtKey(album.name),
                     modifier = Modifier.animateItem().combinedClickable(
                         onClick = {

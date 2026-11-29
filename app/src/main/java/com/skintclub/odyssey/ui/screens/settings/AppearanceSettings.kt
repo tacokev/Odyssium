@@ -67,9 +67,6 @@ fun AppearanceSettings(
     val (miniPlayerBackground, onMiniPlayerBackgroundChange) =
         rememberEnumPreference(MiniPlayerBackgroundStyleKey, defaultValue = MiniPlayerBackgroundStyle.DEFAULT)
     var pureBlackMiniPlayer by rememberPreference(PureBlackMiniPlayerKey, defaultValue = false)
-    val (albumGridColumns, onAlbumGridColumnsChange) =
-        rememberEnumPreference(AlbumGridColumnsKey, defaultValue = AlbumGridColumns.TWO)
-    var albumGridConnectedSquares by rememberPreference(AlbumGridConnectedSquaresKey, defaultValue = false)
     var compactNavigationBar by rememberPreference(CompactNavigationBarKey, defaultValue = false)
     var alternateHome by rememberPreference(AlternateHomeKey, defaultValue = false)
     var expressiveNavAnimations by rememberPreference(ExpressiveNavAnimationsKey, defaultValue = true)
@@ -109,24 +106,6 @@ fun AppearanceSettings(
                 icon = { Icon(painterResource(R.drawable.dark_mode), null) },
                 checked = pureBlack,
                 onCheckedChange = { pureBlack = it }
-            )
-            EnumListPreference(
-                title = { Text(stringResource(R.string.album_grid_columns)) },
-                icon = { Icon(painterResource(R.drawable.grid_view), null) },
-                selectedValue = albumGridColumns,
-                onValueSelected = onAlbumGridColumnsChange,
-                valueText = {
-                    when (it) {
-                        AlbumGridColumns.TWO -> stringResource(R.string.two_columns)
-                        AlbumGridColumns.THREE -> stringResource(R.string.three_columns)
-                    }
-                },
-            )
-            SwitchPreference(
-                title = { Text(stringResource(R.string.album_grid_connected_squares)) },
-                icon = { Icon(painterResource(R.drawable.grid_view), null) },
-                checked = albumGridConnectedSquares,
-                onCheckedChange = { albumGridConnectedSquares = it },
             )
             SwitchPreference(
                 title = { Text(stringResource(R.string.compact_navigation_bar)) },

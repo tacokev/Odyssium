@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.skintclub.odyssey.BuildConfig
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.ui.component.IconButton
@@ -97,6 +98,13 @@ fun AboutScreen(
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+            )
+
+            Text(
+                text = stringResource(R.string.version_name, BuildConfig.VERSION_NAME),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 4.dp),
             )
 
             Text(

@@ -15,8 +15,8 @@ import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 /**
  * The randomizer's episode page: every pick so far side by side, the current one showing.
  * Swiping follows the finger to the previous (left to right) or next pick, and the page it
- * settles on becomes the current one. A new pick from the dice button slides in from the
- * right. Horizontally scrolling rows on a page (characters, recommendations) scroll first.
+ * settles on becomes the current one. A new pick from the dice button shows straight away,
+ * with no slide to wait for, so the button can be pressed as fast as you like. Horizontally scrolling rows on a page (characters, recommendations) scroll first.
  */
 @Composable
 fun RandomizerPager(
@@ -31,10 +31,11 @@ fun RandomizerPager(
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }.collect(viewModel::setRandomizerPosition)
     }
-    // A new pick (or a swipe settling) moves the history; follow it when it's somewhere else.
+    // A new pick moves the history; jump straight to it. (A swipe settling moves it too, but
+    // to the page already showing, so there's nothing to do.)
     LaunchedEffect(history.position, picks.size) {
         if (history.position >= 0 && history.position != pagerState.settledPage) {
-            pagerState.animateScrollToPage(history.position)
+            pagerState.scrollToPage(history.position)
         }
     }
 

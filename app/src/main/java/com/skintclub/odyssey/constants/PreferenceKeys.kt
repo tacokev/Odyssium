@@ -299,14 +299,6 @@ enum class MiniPlayerStyle {
     MODERN,
 }
 
-val AlbumGridColumnsKey = stringPreferencesKey("albumGridColumns")
-
-enum class AlbumGridColumns {
-    TWO,
-    THREE,
-}
-
-val AlbumGridConnectedSquaresKey = booleanPreferencesKey("albumGridConnectedSquares")
 val CompactNavigationBarKey = booleanPreferencesKey("compactNavigationBar")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val LyricsTextPositionKey = stringPreferencesKey("lyricsTextPosition")
