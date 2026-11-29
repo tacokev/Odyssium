@@ -76,6 +76,9 @@
 -keep class com.skintclub.odyssey.club.** { <fields>; <init>(...); }
 -keep class com.skintclub.odyssey.transcripts.Transcript* { <fields>; <init>(...); }
 -keep class com.skintclub.odyssey.viewmodels.HomeCategory { <fields>; <init>(...); }
+# The alternate Home page's saved feed. Without this its list loses its element type (R8 only
+# keeps generic signatures on kept classes), so Gson reads the new content back as plain maps.
+-keep class com.skintclub.odyssey.viewmodels.HomeFeed { <fields>; <init>(...); }
 -keep class com.skintclub.odyssey.ui.video.VideoItem { <fields>; <init>(...); }
 
 -dontwarn java.beans.BeanDescriptor
