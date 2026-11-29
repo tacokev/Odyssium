@@ -74,6 +74,7 @@ import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubGrouping
 import com.skintclub.odyssey.club.SECRET_EPISODES_TITLE
 import com.skintclub.odyssey.constants.LibraryAlbumsKey
+import com.skintclub.odyssey.constants.LibraryGroupingsKey
 import com.skintclub.odyssey.constants.ShowEpisodeNumberKey
 import com.skintclub.odyssey.constants.ThumbnailCornerRadius
 import com.skintclub.odyssey.extensions.togglePlayPause
@@ -127,6 +128,7 @@ fun OdysseyEpisodeListScreen(
     val albums by viewModel.albums.collectAsState()
     val showEpisodeNumber by rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
     var libraryAlbums by rememberPreference(LibraryAlbumsKey, defaultValue = emptySet<String>())
+    var libraryGroupings by rememberPreference(LibraryGroupingsKey, defaultValue = emptySet<String>())
     val downloads by LocalDownloadUtil.current.downloads.collectAsState()
 
     // Selecting secret episodes to share. Back leaves selection before leaving the screen.
@@ -270,7 +272,8 @@ fun OdysseyEpisodeListScreen(
             val queueAll = {
                 playerConnection.addToQueue(items = episodes.map { odysseyEpisodeToMediaItem(context, it) })
             }
-            // Same buttons as the episode page, with a small add-to-library toggle on albums.
+            // Same buttons as the episode page, with a small add-to-library toggle on albums,
+            // series and collections.
             HeaderActionButtons(
                 actions = listOf(
                     HeaderAction(R.drawable.ml_queue_add, stringResource(R.string.add_to_queue), queueAll, episodes.isNotEmpty()),
@@ -278,12 +281,17 @@ fun OdysseyEpisodeListScreen(
                 ),
                 modifier = Modifier.padding(12.dp),
             ) {
-                if (grouping?.type == "Album") {
-                    val inLibrary = grouping.name in libraryAlbums
+                val isAlbum = grouping?.type == "Album"
+                if (grouping != null && (isAlbum || grouping.type == ClubClient.SERIES_TYPE || grouping.type == ClubClient.COLLECTION_TYPE)) {
+                    val inLibrary = if (isAlbum) grouping.name in libraryAlbums else grouping.id in libraryGroupings
                     HeaderToggleButton(
                         checked = inLibrary,
                         onCheckedChange = {
-                            libraryAlbums = if (inLibrary) libraryAlbums - grouping.name else libraryAlbums + grouping.name
+                            if (isAlbum) {
+                                libraryAlbums = if (inLibrary) libraryAlbums - grouping.name else libraryAlbums + grouping.name
+                            } else {
+                                libraryGroupings = if (inLibrary) libraryGroupings - grouping.id else libraryGroupings + grouping.id
+                            }
                         },
                         icon = R.drawable.ml_library_add,
                         checkedIcon = R.drawable.ml_library_add_check,

@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -33,9 +34,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
+import com.skintclub.odyssey.club.isPlayableContent
 import com.skintclub.odyssey.club.SECRET_EPISODES_TITLE
 import com.skintclub.odyssey.constants.LibraryAlbumsKey
+import com.skintclub.odyssey.constants.LibraryGroupingsKey
 import com.skintclub.odyssey.constants.ShowClubPlaylistsKey
 import com.skintclub.odyssey.ui.utils.coverArtKey
 import com.skintclub.odyssey.ui.menu.CreatePlaylistDialog
@@ -79,6 +83,15 @@ fun OdysseyPlaylistsScreen(
     val libraryAlbumNames by rememberPreference(LibraryAlbumsKey, defaultValue = emptySet<String>())
     // Albums added from their album page, in the albums list's own order.
     val libraryAlbums = remember(albums, libraryAlbumNames) { albums.filter { it.name in libraryAlbumNames } }
+    val context = LocalContext.current
+    val clubClient = remember { ClubClient(context) }
+    val groupings by viewModel.groupings.collectAsState()
+    val libraryGroupingIds by rememberPreference(LibraryGroupingsKey, defaultValue = emptySet<String>())
+    // Series then collections added from their page, each in its own browse screen's order.
+    val libraryGroupings = remember(groupings, libraryGroupingIds) {
+        (clubClient.groupingsOfType(groupings, ClubClient.SERIES_TYPE) + clubClient.collectionsFrom(groupings))
+            .filter { it.id in libraryGroupingIds }
+    }
     val scrollBehavior = appBarScrollBehavior()
 
     LazyVerticalGrid(
@@ -149,6 +162,24 @@ fun OdysseyPlaylistsScreen(
                 sharedKey = coverArtKey(album.name),
                 modifier = Modifier.animateItem().combinedClickable(
                     onClick = { navController.navigate("odyssey_album/${Uri.encode(album.name)}") },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                ),
+            )
+        }
+
+        items(
+            items = libraryGroupings,
+            key = { "grouping/${it.id}" },
+        ) { grouping ->
+            CoverGridTile(
+                title = grouping.name,
+                subtitle = "${grouping.contentList.count { isPlayableContent(it) }} episodes",
+                thumbnailUrl = grouping.imageUrl,
+                sharedKey = coverArtKey(grouping.name),
+                modifier = Modifier.animateItem().combinedClickable(
+                    onClick = { navController.navigate("odyssey_grouping/${Uri.encode(grouping.id)}") },
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
