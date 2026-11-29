@@ -315,10 +315,6 @@
     <string name="grid_cell_size">Grid cell size</string>
     <string name="small">Small</string>
     <string name="big">Big</string>
-    <string name="album_grid_columns">Album grid columns</string>
-    <string name="two_columns">2 columns</string>
-    <string name="three_columns">3 columns</string>
-    <string name="album_grid_connected_squares">Connected square tiles</string>
     <string name="compact_navigation_bar">Compact bottom bar</string>
     <string name="player_slider_style">Player slider style</string>
     <string name="default_">Default</string>
@@ -425,6 +421,7 @@
 
     <string name="about">About</string>
     <string name="app_version">App version</string>
+    <string name="version_name">Version %1$s</string>
 
     <string name="new_version_available">New version available</string>
     <string name="translation_models">Translation Models</string>

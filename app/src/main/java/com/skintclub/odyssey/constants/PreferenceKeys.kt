@@ -299,14 +299,6 @@ enum class MiniPlayerStyle {
     MODERN,
 }
 
-val AlbumGridColumnsKey = stringPreferencesKey("albumGridColumns")
-
-enum class AlbumGridColumns {
-    TWO,
-    THREE,
-}
-
-val AlbumGridConnectedSquaresKey = booleanPreferencesKey("albumGridConnectedSquares")
 val CompactNavigationBarKey = booleanPreferencesKey("compactNavigationBar")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val LyricsTextPositionKey = stringPreferencesKey("lyricsTextPosition")
@@ -656,3 +648,7 @@ val SleepTimerDefaultFadeOutKey = booleanPreferencesKey("sleepTimerDefaultFadeOu
 
 /** Names of the albums added to the library from their album page. */
 val LibraryAlbumsKey = stringSetPreferencesKey("libraryAlbums")
+
+/** IDs of the series and collections added to the library from their page. (By ID, unlike
+ * albums: their pages are opened by ID, and a series can share a name with an album.) */
+val LibraryGroupingsKey = stringSetPreferencesKey("libraryGroupings")

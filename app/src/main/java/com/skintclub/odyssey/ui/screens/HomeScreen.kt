@@ -380,7 +380,6 @@ fun CoverGridTile(
     subtitle: String,
     thumbnailUrl: String?,
     modifier: Modifier = Modifier,
-    connectedSquare: Boolean = false,
     icon: (@Composable () -> Unit)? = null,
     iconBackgroundColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     /** Shared-element key, so the cover flies into the page this tile opens. */
@@ -423,69 +422,30 @@ fun CoverGridTile(
         }
     }
 
-    if (connectedSquare) {
-        // Edge-to-edge: no gap between tiles and no rounded corners, so the covers
-        // form one unbroken grid of squares. There's no room below the image for
-        // the label in that layout, so it's scrimmed onto the bottom of the cover.
-        Box(modifier = tileModifier.aspectRatio(1f)) {
-            Cover(modifier = Modifier.fillMaxSize())
+    Column(modifier = tileModifier.padding(12.dp)) {
+        Cover(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(ThumbnailCornerRadius)),
+        )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)),
-                        ),
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            ) {
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    } else {
-        Column(modifier = tileModifier.padding(12.dp)) {
-            Cover(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(ThumbnailCornerRadius)),
-            )
+        Spacer(modifier = Modifier.height(6.dp))
 
-            Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
 
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.secondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

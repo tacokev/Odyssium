@@ -590,6 +590,9 @@ class OdysseyViewModel @Inject constructor(
     data class RandomizerHistory(
         val picks: List<Pair<String, Int>> = emptyList(),
         val position: Int = -1,
+        /** Goes up by one with every fresh pick (and never for moving between picks), so the
+         * randomizer page can tell a dice press from a swipe. */
+        val pickCount: Int = 0,
     ) {
         val current: Pair<String, Int>? get() = picks.getOrNull(position)
         val canGoBack: Boolean get() = position > 0
@@ -606,7 +609,7 @@ class OdysseyViewModel @Inject constructor(
         val history = _randomizerHistory.value
         val picks = (history.picks.take(history.position + 1) + (albumName to episodeIndex))
             .takeLast(RANDOMIZER_HISTORY_LIMIT)
-        _randomizerHistory.value = RandomizerHistory(picks, picks.lastIndex)
+        _randomizerHistory.value = RandomizerHistory(picks, picks.lastIndex, history.pickCount + 1)
     }
 
     /** Makes the pick at [position] the current page, as the randomizer pager settles on it.
