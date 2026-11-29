@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -66,7 +67,6 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -303,7 +303,7 @@ private fun WeekChart(days: List<Pair<java.time.LocalDate, Long>>) {
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                    text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                 )
@@ -345,7 +345,7 @@ private fun ListeningGroup(s: ListeningStats) {
         }
 
         HabitRow(R.drawable.history, stringResource(R.string.stats_favorite_day), stringResource(R.string.stats_favorite_day_hint),
-            s.favoriteWeekday?.getDisplayName(TextStyle.FULL, Locale.getDefault()) ?: "-")
+            s.favoriteWeekday?.getDisplayName(TextStyle.FULL, LocalConfiguration.current.locales[0]) ?: "-")
         HabitRow(R.drawable.update, stringResource(R.string.stats_favorite_time), stringResource(R.string.stats_favorite_time_hint),
             s.favoriteHour?.let { LocalTime.of(it, 0).format(DateTimeFormatter.ofPattern("h a")) } ?: "-")
         HabitRow(R.drawable.equalizer, stringResource(R.string.stats_daily_average), stringResource(R.string.stats_daily_average_hint),
