@@ -80,6 +80,8 @@
 # keeps generic signatures on kept classes), so Gson reads the new content back as plain maps.
 -keep class com.skintclub.odyssey.viewmodels.HomeFeed { <fields>; <init>(...); }
 -keep class com.skintclub.odyssey.ui.video.VideoItem { <fields>; <init>(...); }
+# Saved Audiotrivia sessions (also lists, so the same generic-signature caveat applies).
+-keep class com.skintclub.odyssey.audiotrivia.Audiotrivia* { <fields>; <init>(...); }
 
 -dontwarn java.beans.BeanDescriptor
 -dontwarn java.beans.BeanInfo

@@ -42,6 +42,8 @@ import com.skintclub.odyssey.constants.RandomizerPlaylistIdKey
 import com.skintclub.odyssey.ui.component.EnumListPreference
 import com.skintclub.odyssey.ui.component.IconButton
 import com.skintclub.odyssey.ui.component.ListPreference
+import com.skintclub.odyssey.ui.component.PreferenceEntry
+import com.skintclub.odyssey.ui.screens.audiotriviaRoute
 import com.skintclub.odyssey.ui.component.SwitchPreference
 import com.skintclub.odyssey.ui.utils.backToMain
 import com.skintclub.odyssey.utils.rememberEnumPreference
@@ -77,6 +79,14 @@ fun RandomizerSettings(
     ) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)))
         Spacer(Modifier.height(LargeTopBarExtraHeight))
+        PreferenceGroup {
+            PreferenceEntry(
+                title = { Text("Audiotrivia") },
+                description = "Guess the episode from a 25-second clip. Hold the dice button to jump straight in.",
+                icon = { Icon(painterResource(R.drawable.graphic_eq), contentDescription = null) },
+                onClick = { navController.navigate(audiotriviaRoute()) },
+            )
+        }
         PreferenceGroup {
             SwitchPreference(
                 title = { Text("Exclude bonus episodes") },

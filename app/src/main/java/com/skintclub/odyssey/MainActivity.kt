@@ -153,6 +153,22 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import kotlin.math.sin
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import com.skintclub.odyssey.ui.screens.AUDIOTRIVIA_ROUTE
+import com.skintclub.odyssey.ui.screens.audiotriviaRoute
+import com.skintclub.odyssey.utils.thud
+import com.skintclub.odyssey.utils.tick
+import com.skintclub.odyssey.utils.vibratorOrNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -830,6 +846,52 @@ class MainActivity : ComponentActivity() {
                             tween(NAV_ANIM_MS, easing = FastOutSlowInEasing),
                             label = "randomizerFabBottom",
                         )
+                        // Holding the dice button opens Audiotrivia: after a moment it starts
+                        // ticking, the ticks speeding up and getting stronger (and the dice
+                        // wobbling harder) until a final thud launches the game. Letting go
+                        // before then cancels it, without rolling the dice either.
+                        val randomizerInteraction = remember { MutableInteractionSource() }
+                        var randomizerHold by remember { mutableFloatStateOf(0f) }
+                        var randomizerWobble by remember { mutableFloatStateOf(0f) }
+                        var suppressRandomizerClick by remember { mutableStateOf(false) }
+                        LaunchedEffect(randomizerInteraction) {
+                            val vibrator = vibratorOrNull()
+                            randomizerInteraction.interactions.collectLatest { interaction ->
+                                randomizerHold = 0f
+                                randomizerWobble = 0f
+                                if (interaction !is PressInteraction.Press) return@collectLatest
+                                suppressRandomizerClick = false
+                                delay(RANDOMIZER_HOLD_DELAY_MS)
+                                suppressRandomizerClick = true
+                                val start = withFrameMillis { it }
+                                var nextTick = start
+                                var lastFrame = start
+                                var wobblePhase = 0f
+                                while (true) {
+                                    val now = withFrameMillis { it }
+                                    val hold = ((now - start) / RANDOMIZER_HOLD_RAMP_MS.toFloat()).coerceAtMost(1f)
+                                    randomizerHold = hold
+                                    // Wobbles faster as well as wider the longer it's held.
+                                    wobblePhase += (now - lastFrame) * (0.02f + 0.06f * hold)
+                                    lastFrame = now
+                                    randomizerWobble = sin(wobblePhase) * hold
+                                    if (now >= nextTick) {
+                                        vibrator?.tick(hold)
+                                        nextTick = now + (140 - 110 * hold).toLong()
+                                    }
+                                    if (hold >= 1f) break
+                                }
+                                vibrator?.thud()
+                                randomizerHold = 0f
+                                randomizerWobble = 0f
+                                navController.navigate(audiotriviaRoute(quick = true))
+                            }
+                        }
+                        val randomizerScale by animateFloatAsState(
+                            1f + 0.22f * randomizerHold,
+                            spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
+                            label = "randomizerHoldScale",
+                        )
                         AnimatedVisibility(
                             visible = canRandomize && (
                                 navBackStackEntry?.destination?.route == Screens.Home.route ||
@@ -841,7 +903,17 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.align(Alignment.BottomEnd),
                         ) {
                             FloatingActionButton(
+                                interactionSource = randomizerInteraction,
+                                containerColor = lerp(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.tertiaryContainer,
+                                    randomizerHold,
+                                ),
                                 onClick = {
+                                    if (suppressRandomizerClick) {
+                                        suppressRandomizerClick = false
+                                        return@FloatingActionButton
+                                    }
                                     val (albumName, episodeIndex) =
                                         odysseyViewModel.pickRandomEpisode(
                                             excludeBonusEpisodes,
@@ -872,7 +944,12 @@ class MainActivity : ComponentActivity() {
                                 // jumping straight to its new height.
                                 modifier = Modifier
                                     .padding(bottom = animatedFabBottom)
-                                    .padding(16.dp),
+                                    .padding(16.dp)
+                                    .graphicsLayer {
+                                        scaleX = randomizerScale
+                                        scaleY = randomizerScale
+                                        rotationZ = randomizerWobble * 16f
+                                    },
                             ) {
                                 Icon(
                                     painter = painterResource(diceFaceDrawable(randomizerDiceFace)),
@@ -1044,11 +1121,15 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        BottomSheetPlayer(
-                            state = playerBottomSheetState,
-                            navController = navController,
-                            odysseyViewModel = odysseyViewModel,
-                        )
+                        // Hidden in Audiotrivia, which plays through its own player and needs
+                        // the space above the keyboard.
+                        if (navBackStackEntry?.destination?.route != AUDIOTRIVIA_ROUTE) {
+                            BottomSheetPlayer(
+                                state = playerBottomSheetState,
+                                navController = navController,
+                                odysseyViewModel = odysseyViewModel,
+                            )
+                        }
 
                         Surface(
                             color = navigationBarColor,
@@ -1212,6 +1293,13 @@ private fun CompactNavigationBarButton(
 
 /** The random-episode button's face, re-rolled on every press to sell the "randomizer" bit
  * instead of always showing the same static die face. */
+/** How long the dice button has to be held before it starts ramping toward Audiotrivia, so an
+ * ordinary tap never buzzes. */
+private const val RANDOMIZER_HOLD_DELAY_MS = 250L
+
+/** How long the ramp then takes to launch the game. */
+private const val RANDOMIZER_HOLD_RAMP_MS = 1400L
+
 private fun diceFaceDrawable(face: Int): Int =
     when (face) {
         1 -> R.drawable.dice_1
