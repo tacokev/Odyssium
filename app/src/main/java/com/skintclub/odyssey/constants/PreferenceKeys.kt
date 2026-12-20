@@ -347,6 +347,9 @@ val EpisodesSortReversedKey = booleanPreferencesKey("episodesSortReversed")
 val SeriesSortReversedKey = booleanPreferencesKey("seriesSortReversed")
 val CollectionsSortReversedKey = booleanPreferencesKey("collectionsSortReversed")
 val PodcastsSortReversedKey = booleanPreferencesKey("podcastsSortReversed")
+val AudiotriviaClipSecondsKey = intPreferencesKey("audiotriviaClipSeconds")
+val AudiotriviaRequirePartKey = booleanPreferencesKey("audiotriviaRequirePart")
+val AudiotriviaAutocompleteKey = booleanPreferencesKey("audiotriviaAutocomplete")
 val ClubContentGroupingsCacheKey = stringPreferencesKey("clubContentGroupingsCache")
 
 /** The profile [ClubContentGroupingsCacheKey] was fetched for. Its listening progress is that

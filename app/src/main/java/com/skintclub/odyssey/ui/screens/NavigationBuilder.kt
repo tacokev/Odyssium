@@ -232,6 +232,21 @@ fun NavGraphBuilder.navigationBuilder(
     screen("settings/randomizer") {
         RandomizerSettings(navController, scrollBehavior)
     }
+    screen(
+        AUDIOTRIVIA_ROUTE,
+        arguments = listOf(
+            navArgument("quick") {
+                type = NavType.BoolType
+                defaultValue = false
+            },
+        ),
+    ) { backStackEntry ->
+        AudiotriviaScreen(
+            navController = navController,
+            viewModel = odysseyViewModel,
+            quickStart = backStackEntry.arguments?.getBoolean("quick") == true,
+        )
+    }
     screen("settings/discord") {
         DiscordSettings(navController, scrollBehavior)
     }
