@@ -24,6 +24,9 @@ data class HomeCategory(
     @SerializedName("imageUrls") val imageUrls: List<String>,
 )
 
+/** The audiobooks grid, one cover per book. */
+const val ODYSSEY_AUDIOBOOKS_ROUTE = "odyssey_audiobooks"
+
 /** How many covers each Home tile's collage shows. */
 const val HOME_COLLAGE_COVER_COUNT = 6
 
@@ -37,6 +40,7 @@ fun homeCategoriesFrom(
     val episodeHomes = clubClient.groupingsOfType(groupings, ClubClient.EPISODE_HOME_TYPE)
     val series = clubClient.groupingsOfType(groupings, ClubClient.SERIES_TYPE)
     val collections = clubClient.collectionsFrom(groupings)
+    val audiobooks = clubClient.audiobooksFrom(groupings)
     val podcastYears = clubClient.groupingsOfType(groupings, ClubClient.PODCAST_YEAR_TYPE)
     val isPlayable = { content: ClubContent -> isPlayableContent(content) }
     fun List<ClubGrouping>.covers() =
@@ -75,6 +79,21 @@ fun homeCategoriesFrom(
             subtitle = "${collections.size} collections",
             imageUrls = collections.covers(),
         ),
+        // Each audiobook is a single track, shown as its own cover in the audiobooks grid.
+        audiobooks.flatMap { grouping -> grouping.contentList.filter(isPlayable) }
+            .distinctBy { it.id }
+            .takeIf { it.isNotEmpty() }
+            ?.let { books ->
+                HomeCategory(
+                    route = ODYSSEY_AUDIOBOOKS_ROUTE,
+                    title = "Audiobooks",
+                    subtitle = "${books.size} audiobooks",
+                    imageUrls = books
+                        .mapNotNull { it.thumbnailSmall?.takeIf(String::isNotBlank) }
+                        .distinct()
+                        .take(HOME_COLLAGE_COVER_COUNT),
+                )
+            },
         HomeCategory(
             route = "odyssey_podcasts",
             title = "Podcasts",

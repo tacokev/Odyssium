@@ -45,6 +45,7 @@ import com.skintclub.odyssey.ui.screens.settings.PlayerSettings
 import com.skintclub.odyssey.ui.screens.settings.RandomizerSettings
 import com.skintclub.odyssey.ui.screens.settings.SettingsScreen
 import com.skintclub.odyssey.ui.screens.settings.StorageSettings
+import com.skintclub.odyssey.viewmodels.ODYSSEY_AUDIOBOOKS_ROUTE
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 
 /** Route pattern for [OdysseyEpisodeDetailsScreen], shared with its `popUpTo` callers so
@@ -76,6 +77,9 @@ fun NavGraphBuilder.navigationBuilder(
     }
     screen("odyssey_collections") {
         OdysseyCollectionsScreen(navController, odysseyViewModel)
+    }
+    screen(ODYSSEY_AUDIOBOOKS_ROUTE) {
+        OdysseyAudiobooksScreen(navController, odysseyViewModel)
     }
     screen("odyssey_podcasts") {
         OdysseyPodcastsScreen(navController, odysseyViewModel)

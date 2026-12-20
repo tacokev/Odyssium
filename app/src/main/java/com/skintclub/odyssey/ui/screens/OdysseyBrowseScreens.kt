@@ -70,6 +70,7 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubGrouping
 import com.skintclub.odyssey.club.isPlayableContent
+import com.skintclub.odyssey.constants.AudiobooksSortReversedKey
 import com.skintclub.odyssey.constants.CollectionsSortReversedKey
 import com.skintclub.odyssey.constants.EpisodesSortReversedKey
 import com.skintclub.odyssey.constants.PodcastsSortReversedKey
@@ -441,6 +442,87 @@ fun OdysseyCollectionsScreen(
     val groupings by viewModel.groupings.collectAsState()
     val collections = remember(groupings) { clubClient.collectionsFrom(groupings) }
     OdysseyGroupingGridScreen(navController, "Collections", collections, CollectionsSortReversedKey)
+}
+
+/** "#1: Voyage with the Vikings" - an Imagination Station book's track name. */
+private val audiobookNameRegex = Regex("""^#(\d+):\s*(.+)$""")
+
+/** Every audiobook as a cover grid, the way the Albums grid shows albums. Each book is a
+ * single track, so a tile opens that book's own page (Play, read-along text) rather than a
+ * track list. */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun OdysseyAudiobooksScreen(
+    navController: NavController,
+    viewModel: OdysseyViewModel,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val clubClient = remember { ClubClient(context) }
+    val groupings by viewModel.groupings.collectAsState()
+    val scrollBehavior = appBarScrollBehavior()
+    val gridState = rememberLazyGridState()
+    var sortReversed by rememberPreference(AudiobooksSortReversedKey, defaultValue = false)
+    val books = remember(groupings) {
+        clubClient.audiobooksFrom(groupings)
+            .flatMap { grouping -> grouping.contentList.filter { isPlayableContent(it) } }
+            .distinctBy { it.id }
+            .sortedBy { book ->
+                audiobookNameRegex.find(book.name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
+            }
+    }
+    val shownBooks = remember(books, sortReversed) { if (sortReversed) books.asReversed() else books }
+    ScrollToTopOnChange(sortReversed) { gridState.scrollToItem(0) }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        state = gridState,
+        contentPadding = LocalPlayerAwareWindowInsets.current
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
+            .asPaddingValues(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+    ) {
+        items(
+            items = shownBooks,
+            // See OdysseyAlbumsScreen: a sort-prefixed key makes a flip a full swap.
+            key = { "${sortReversed}_${it.id}" },
+        ) { book ->
+            val match = audiobookNameRegex.find(book.name)
+            CoverGridTile(
+                title = match?.groupValues?.get(2) ?: book.shortName?.takeIf { it.isNotBlank() } ?: book.name,
+                subtitle = match?.let { "Book ${it.groupValues[1]}" } ?: "Audiobook",
+                thumbnailUrl = book.thumbnailMedium?.takeIf { it.isNotBlank() } ?: book.thumbnailSmall,
+                modifier = Modifier.animateItem().combinedClickable(
+                    onClick = { navController.navigate(odysseyContentRoute(book.id)) },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                ),
+            )
+        }
+    }
+
+    TopAppBar(
+        title = { Text("Audiobooks") },
+        scrollBehavior = scrollBehavior,
+        colors = collapsingTopAppBarColors(),
+        navigationIcon = {
+            IconButton(
+                onClick = navController::navigateUp,
+                onLongClick = navController::backToMain,
+            ) {
+                Icon(
+                    painterResource(R.drawable.arrow_back),
+                    contentDescription = null,
+                )
+            }
+        },
+        actions = {
+            SortOrderButton(reversed = sortReversed, onClick = { sortReversed = !sortReversed })
+        },
+    )
 }
 
 /** A cover grid of [groupings], each opening [OdysseyGroupingScreen], with a top bar sort
