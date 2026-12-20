@@ -75,6 +75,8 @@ import com.skintclub.odyssey.ui.theme.capsuleColor
 import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
 import com.skintclub.odyssey.utils.rememberPreference
+import com.skintclub.odyssey.ui.component.TabTopAppBar
+import com.skintclub.odyssey.ui.component.TopBarIconButton
 import com.skintclub.odyssey.viewmodels.HomeCategory
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 import com.skintclub.odyssey.viewmodels.homeCollageCoverRequest
@@ -129,6 +131,7 @@ fun HomeScreen(
             AlternateHome(
                 feed = homeFeed,
                 categories = categories,
+                albums = viewModel.albums.collectAsState().value,
                 navController = navController,
                 onOpenLink = viewModel::openClubLink,
                 contentPadding = LocalPlayerAwareWindowInsets.current
@@ -175,31 +178,29 @@ fun HomeScreen(
         }
     }
 
-    TopAppBar(
-        title = { Text(stringResource(R.string.home)) },
-        actions = {
-            IconButton(onClick = { navController.navigate("stats") }) {
-                Icon(
-                    painter = painterResource(R.drawable.trending_up),
-                    contentDescription = stringResource(R.string.stats),
-                )
-            }
-            IconButton(onClick = { navController.navigate("history") }) {
-                Icon(
-                    painter = painterResource(R.drawable.history),
-                    contentDescription = stringResource(R.string.history),
-                )
-            }
-            IconButton(onClick = { navController.navigate("settings") }) {
-                Icon(
-                    painter = painterResource(R.drawable.settings),
-                    contentDescription = null,
-                )
-            }
-        },
+    TabTopAppBar(
+        title = stringResource(R.string.home),
         scrollBehavior = scrollBehavior,
-        colors = collapsingTopAppBarColors(),
-    )
+    ) { floating ->
+        TopBarIconButton(
+            onClick = { navController.navigate("stats") },
+            floating = floating,
+            icon = R.drawable.trending_up,
+            contentDescription = stringResource(R.string.stats),
+        )
+        TopBarIconButton(
+            onClick = { navController.navigate("history") },
+            floating = floating,
+            icon = R.drawable.history,
+            contentDescription = stringResource(R.string.history),
+        )
+        TopBarIconButton(
+            onClick = { navController.navigate("settings") },
+            floating = floating,
+            icon = R.drawable.settings,
+            contentDescription = null,
+        )
+    }
 }
 
 /** Tiles that show one bundled scene (the Club's own artwork for that section) instead of a
@@ -214,15 +215,14 @@ private val CategoryBackgrounds = mapOf(
     ODYSSEY_VIDEOS_ROUTE to R.drawable.hero_badges,
 )
 
-private const val COLLAGE_COLUMNS = 3
 private const val COLLAGE_ROWS = 2
 
 /** The gap between neighboring covers - and between the outer covers and the tile's edge - as a
  * fraction of the tile's height. The covers grow to fill whatever height is left. */
 private const val COLLAGE_GAP_FRACTION = 0.05f
 
-/** A full-width 2:1 tile: a grid of the category's covers on the right, faded
- * out toward the left into a solid panel carrying the name and size. [compact] is the
+/** A full-width 2:1 tile: the category's scene, or a grid of its covers on the right, darkened
+ * toward the left under the name and size. [compact] is the
  * alternate Home page's smaller version, two to a row. */
 @Composable
 internal fun CategoryTile(
@@ -256,42 +256,28 @@ internal fun CategoryTile(
             )
         }
 
-        // A scene runs right under the text (white, with a shadow to lift it off the art), darkened
-        // toward the left so the text stands out; a collage instead fades out into a solid panel.
-        if (background != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 0.85f),
-                            0.35f to Color.Black.copy(alpha = 0.7f),
-                            0.75f to Color.Transparent,
-                        ),
+        // The art (a scene or a collage) runs right under the text (white, with a shadow to lift
+        // it off the art), darkened toward the left so the text stands out.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 0.85f),
+                        0.35f to Color.Black.copy(alpha = 0.7f),
+                        0.75f to Color.Transparent,
                     ),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to tileColor,
-                            0.3f to tileColor,
-                            0.75f to tileColor.copy(alpha = 0f),
-                        ),
-                    ),
-            )
-        }
-        val textShadow = if (background != null) Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 12f) else null
+                ),
+        )
+        val textShadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 12f)
 
         Column(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxHeight()
-                // Stops short of the first collage column, so long names wrap instead of
-                // running over a cover.
-                .fillMaxWidth(if (compact) 0.8f else 0.4f)
+                // Wide enough for a long one-word name like "Audiobooks" on one line, but stops
+                // short of the art's lighter right side, so longer names wrap instead.
+                .fillMaxWidth(if (compact) 0.8f else 0.55f)
                 .padding(start = if (compact) 12.dp else 20.dp),
         ) {
             Text(
@@ -299,7 +285,7 @@ internal fun CategoryTile(
                 style = (if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall)
                     .copy(shadow = textShadow),
                 fontWeight = FontWeight.Bold,
-                color = if (background != null) Color.White else MaterialTheme.colorScheme.onSurface,
+                color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -307,7 +293,7 @@ internal fun CategoryTile(
                 text = category.subtitle,
                 style = (if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
                     .copy(shadow = textShadow),
-                color = if (background != null) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color.White.copy(alpha = 0.85f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -315,7 +301,8 @@ internal fun CategoryTile(
     }
 }
 
-/** [imageUrls] as an evenly spaced grid of equal squares, aligned to the tile's right edge. */
+/** [imageUrls] as a grid of equal squares spread evenly across the whole tile: as many columns
+ * as fit at the vertical gap, with the spare width shared out between them. */
 @Composable
 private fun CoverCollage(
     imageUrls: List<String>,
@@ -324,15 +311,17 @@ private fun CoverCollage(
     BoxWithConstraints(modifier = modifier) {
         val gap = maxHeight * COLLAGE_GAP_FRACTION
         val coverSize = (maxHeight - gap * (COLLAGE_ROWS + 1)) / COLLAGE_ROWS
+        val columns = ((maxWidth - gap) / (coverSize + gap)).toInt().coerceAtLeast(1)
+        val columnGap = (maxWidth - coverSize * columns) / (columns + 1)
         repeat(COLLAGE_ROWS) { row ->
-            repeat(COLLAGE_COLUMNS) { column ->
+            repeat(columns) { column ->
                 // Fewer covers than cells (a small category) just repeats them.
-                val url = imageUrls[(row * COLLAGE_COLUMNS + column) % imageUrls.size]
+                val url = imageUrls[(row * columns + column) % imageUrls.size]
                 CollageCover(
                     url = url,
                     modifier = Modifier
                         .offset(
-                            x = maxWidth - (coverSize + gap) * (COLLAGE_COLUMNS - column),
+                            x = columnGap + (coverSize + columnGap) * column,
                             y = gap + (coverSize + gap) * row,
                         )
                         .size(coverSize)

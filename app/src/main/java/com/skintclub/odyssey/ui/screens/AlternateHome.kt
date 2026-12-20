@@ -49,6 +49,7 @@ import com.skintclub.odyssey.constants.ThumbnailCornerRadius
 import com.skintclub.odyssey.ui.theme.capsuleColor
 import com.skintclub.odyssey.viewmodels.HomeCategory
 import com.skintclub.odyssey.viewmodels.HomeFeed
+import com.skintclub.odyssey.viewmodels.OdysseyViewModel.OdysseyAlbum
 import com.skintclub.odyssey.viewmodels.NewContentKind
 import com.skintclub.odyssey.viewmodels.publishedLabel
 import kotlinx.coroutines.delay
@@ -61,18 +62,23 @@ private const val BANNER_ASPECT_RATIO = 2.4f
 
 /**
  * "Alternate home page": the club's banners, its newest episodes, podcasts, videos and comics,
- * then the usual categories as smaller tiles, two to a row.
+ * the latest episodes, albums picked for you, then the usual categories as smaller tiles, two
+ * to a row.
  */
 @Composable
 fun AlternateHome(
     feed: HomeFeed,
     categories: List<HomeCategory>,
+    albums: List<OdysseyAlbum>,
     navController: NavController,
     onOpenLink: (ClubLink) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val events = rememberPlayEvents()
+    val newReleases = remember(albums) { latestEpisodes(albums) }
+    val forYou = remember(albums, events) { albumsForYou(albums, events) }
     LazyColumn(contentPadding = contentPadding, modifier = modifier) {
         if (feed.banners.isNotEmpty()) {
             item(key = "banners") {
@@ -100,8 +106,19 @@ fun AlternateHome(
                     }
                 }
             }
-            item(key = "browse_title") { SectionTitle("Browse") }
         }
+
+        if (newReleases.isNotEmpty()) {
+            item(key = "new_releases_title") { SectionTitle("New releases") }
+            item(key = "new_releases") { EpisodeShelf(newReleases, navController) }
+        }
+
+        if (forYou.isNotEmpty()) {
+            item(key = "for_you_title") { SectionTitle("Albums for you") }
+            item(key = "for_you") { AlbumShelf(forYou, navController) }
+        }
+
+        item(key = "browse_title") { SectionTitle("Browse") }
 
         items(categories.chunked(2), key = { row -> row.first().route }) { row ->
             Row(

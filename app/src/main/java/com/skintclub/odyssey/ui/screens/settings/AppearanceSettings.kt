@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -58,8 +60,11 @@ fun AppearanceSettings(
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
     val largeTopBar = rememberLargeTopBarScrollBehavior()
-    val (themeColorSource, onThemeColorSourceChange) = rememberThemeColorSource()
-    var pureBlack by rememberPreference(PureBlackKey, defaultValue = false)
+    val (themeMode, onThemeModeChange) = rememberThemeMode()
+    var materialYou by rememberMaterialYou()
+    var artworkTheme by rememberArtworkTheme()
+    var themeSeedColor by rememberThemeSeedColor()
+    var themePaletteStyle by rememberThemePaletteStyle()
     val playerStyle by rememberEnumPreference(PlayerStyleKey, defaultValue = PlayerStyle.MODERN)
     val playerBackground by rememberEnumPreference(PlayerBackgroundStyleKey, defaultValue = PlayerBackgroundStyle.SOLID)
     val (miniPlayerStyle, onMiniPlayerStyleChange) =
@@ -68,6 +73,8 @@ fun AppearanceSettings(
         rememberEnumPreference(MiniPlayerBackgroundStyleKey, defaultValue = MiniPlayerBackgroundStyle.DEFAULT)
     var pureBlackMiniPlayer by rememberPreference(PureBlackMiniPlayerKey, defaultValue = false)
     var compactNavigationBar by rememberPreference(CompactNavigationBarKey, defaultValue = false)
+    var floatingNavigationBar by rememberPreference(FloatingNavBarKey, defaultValue = false)
+    var floatingTopBar by rememberPreference(FloatingTopBarKey, defaultValue = false)
     var alternateHome by rememberPreference(AlternateHomeKey, defaultValue = false)
     var expressiveNavAnimations by rememberPreference(ExpressiveNavAnimationsKey, defaultValue = true)
 
@@ -81,37 +88,67 @@ fun AppearanceSettings(
         Spacer(Modifier.height(LargeTopBarExtraHeight))
         PreferenceGroup(title = stringResource(R.string.theme)) {
             ListPreference(
-                title = { Text("Theme colors") },
-                icon = { Icon(painterResource(R.drawable.palette), null) },
-                selectedValue = themeColorSource,
-                // Wallpaper colors (Material You) only exist on Android 12+.
-                values = ThemeColorSource.entries.filter {
-                    it != ThemeColorSource.WALLPAPER || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                },
+                title = { Text("Theme mode") },
+                icon = { Icon(painterResource(R.drawable.dark_mode), null) },
+                selectedValue = themeMode,
+                values = ThemeMode.entries,
                 valueText = { it.label },
-                valueLeading = { source ->
-                    source.seed?.let { seed ->
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(seed),
-                        )
-                    }
-                },
-                onValueSelected = onThemeColorSourceChange,
+                valueLeading = { ThemeModePreview(it) },
+                onValueSelected = onThemeModeChange,
             )
             SwitchPreference(
-                title = { Text(stringResource(R.string.pure_black)) },
-                icon = { Icon(painterResource(R.drawable.dark_mode), null) },
-                checked = pureBlack,
-                onCheckedChange = { pureBlack = it }
+                title = { Text("Material You") },
+                description = "Use a generated Material color scheme",
+                icon = { Icon(painterResource(R.drawable.palette), null) },
+                checked = materialYou,
+                onCheckedChange = { materialYou = it },
             )
+            AnimatedVisibility(visible = !materialYou) {
+                ThemeSeedColorSetting(
+                    selectedColor = Color(themeSeedColor),
+                    paletteStyle = themePaletteStyle,
+                    onColorSelected = { themeSeedColor = it.toArgb() },
+                )
+            }
+            SwitchPreference(
+                title = { Text("Colors from episode artwork") },
+                description = "Override app colors with the playing episode's artwork when available",
+                icon = { Icon(painterResource(R.drawable.album), null) },
+                checked = artworkTheme,
+                onCheckedChange = { artworkTheme = it },
+                isEnabled = materialYou,
+            )
+            ListPreference(
+                title = { Text("Palette style") },
+                icon = { Icon(painterResource(R.drawable.gradient), null) },
+                selectedValue = themePaletteStyle,
+                values = ThemePaletteStyle.entries,
+                valueText = { it.label },
+                onValueSelected = { themePaletteStyle = it },
+            )
+        }
+        PreferenceGroup(title = "Layout") {
             SwitchPreference(
                 title = { Text(stringResource(R.string.compact_navigation_bar)) },
                 icon = { Icon(painterResource(R.drawable.expand_less), null) },
                 checked = compactNavigationBar,
                 onCheckedChange = { compactNavigationBar = it },
+                // The floating bar has its own fixed size.
+                isEnabled = !floatingNavigationBar,
+            )
+            SwitchPreference(
+                title = { Text(stringResource(R.string.floating_navigation_bar)) },
+                description = stringResource(R.string.floating_navigation_bar_description),
+                icon = { Icon(painterResource(R.drawable.expand_less), null) },
+                checked = floatingNavigationBar,
+                onCheckedChange = { floatingNavigationBar = it },
+            )
+            SwitchPreference(
+                title = { Text(stringResource(R.string.floating_top_bar)) },
+                description = stringResource(R.string.floating_top_bar_description),
+                icon = { Icon(painterResource(R.drawable.expand_more), null) },
+                checked = floatingTopBar,
+                onCheckedChange = { floatingTopBar = it },
             )
             SwitchPreference(
                 title = { Text("Alternate home page") },

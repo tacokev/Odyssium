@@ -1206,8 +1206,11 @@ class ClubClient(private val context: Context) {
         grouping: ClubGrouping,
         albumEpisodeById: Map<String, Map<String, Any>>,
         isPlayable: (ClubContent) -> Boolean,
-    ): List<Map<String, Any>> =
-        grouping.contentList.filter(isPlayable).distinctBy { it.id }.map { content ->
+    ): List<Map<String, Any>> {
+        // Each audiobook has its own cover, so the player shows that rather than the shared
+        // audiobooks grouping's image - the same cover as the book's page.
+        val ownCovers = grouping.name.contains("audiobook", ignoreCase = true)
+        return grouping.contentList.filter(isPlayable).distinctBy { it.id }.map { content ->
             albumEpisodeById[content.id] ?: mutableMapOf<String, Any>(
                 "id" to content.id,
                 "name" to content.name,
@@ -1215,7 +1218,10 @@ class ClubClient(private val context: Context) {
                 "download_url" to (content.downloadUrl ?: ""),
                 "image_small" to (content.thumbnailSmall ?: grouping.imageUrl ?: ""),
                 "image_medium" to (content.thumbnailMedium ?: grouping.imageUrl ?: ""),
-                "image_large" to (grouping.imageUrl ?: content.thumbnailMedium ?: ""),
+                "image_large" to (
+                    (if (ownCovers) content.thumbnailMedium?.takeIf { it.isNotBlank() } else null)
+                        ?: grouping.imageUrl ?: content.thumbnailMedium ?: ""
+                    ),
                 "is_bookmarked" to content.isBookmarked,
             ).apply {
                 // No shared album cover to fall back on, so scrolling rows show the episode's
@@ -1225,6 +1231,7 @@ class ClubClient(private val context: Context) {
                 content.shortName?.let { put("short_name", it) }
             }
         }
+    }
 
     /** Pairs each of [sections] (e.g. the "Episodes 1 to 50", ... blocks, or the podcast
      * years) with its episodes, dropping any with nothing playable. [groupings] is the full

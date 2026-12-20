@@ -21,14 +21,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +54,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -58,6 +62,7 @@ import coil.compose.AsyncImage
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.constants.ThumbnailCornerRadius
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubContentDetails
 import com.skintclub.odyssey.club.ClubLink
@@ -79,7 +84,7 @@ fun odysseyContentRoute(contentId: String) = "odyssey_content/${Uri.encode(conte
  * post, "Coming Soon"...), or an episode not filed in an album yet - laid out like the episode
  * page: cover art, title, what it is and when, then Play for audio or the article itself.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OdysseyContentDetailsScreen(
     navController: NavController,
@@ -125,26 +130,61 @@ fun OdysseyContentDetailsScreen(
     val isAudio = type == "Audio"
     val isArticle = type == "Article"
     val listing = remember(contentId, albums) { viewModel.listingGroupingOf(contentId) }
+    val groupings by viewModel.groupings.collectAsState()
+    val isAudiobook = remember(contentId, groupings) {
+        clubClient.audiobooksFrom(groupings).any { grouping -> grouping.contentList.any { it.id == contentId } }
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    // Played in the list it's in (an album, a podcast's year...), or alone.
+    val queue: Pair<List<Map<String, Any>>, Int>? =
+        viewModel.queueFor(contentId) ?: loaded?.let { listOf(contentEpisodeMap(it, cached?.albumName)) to 0 }
+
+    // Laid out like the episode page: the cover and essentials centred, the expressive Play
+    // buttons, then the details.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .padding(top = 56.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)),
         ) {
-            DetailsPoster(imageUrl)
-
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        // Rounded like the album page's cover.
+                        .clip(RoundedCornerShape(ThumbnailCornerRadius))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                ) {
+                    if (imageUrl != null) {
+                        AsyncImage(
+                            model = imageUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
                 Box {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.combinedClickable(
                             onClick = {},
                             onLongClick = { showTitleMenu = true },
@@ -169,14 +209,16 @@ fun OdysseyContentDetailsScreen(
                 Spacer(Modifier.height(6.dp))
 
                 // What it is (and for an article, when), then the grouping it's listed under (a
-                // podcast's year...). Audio's air date is with its other details below.
+                // podcast's year, an audiobook's series...). Audio's air date is with its other
+                // details below.
                 val date = if (isArticle) loaded?.lastPublishedDate ?: cached?.lastPublishedDate else null
                 val facts = listOfNotNull(kindLabel(type, subtype), formatDate(date))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = facts.joinToString("  •  ") + if (facts.isNotEmpty() && listing != null) "  •  " else "",
+                        text = facts.joinToString(" • ") + if (facts.isNotEmpty() && listing != null) " • " else "",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
                     if (listing != null) {
                         Text(
@@ -185,96 +227,102 @@ fun OdysseyContentDetailsScreen(
                             textDecoration = TextDecoration.Underline,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            modifier = Modifier.clickable {
-                                navController.navigate("odyssey_grouping/${Uri.encode(listing.id)}")
-                            },
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable { navController.navigate("odyssey_grouping/${Uri.encode(listing.id)}") },
                         )
-                    }
-                }
-
-                if (isAudio) {
-                    Spacer(Modifier.height(20.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        // Played in the list it's in (an album, a podcast's year...), or alone.
-                        fun queue(): Pair<List<Map<String, Any>>, Int>? =
-                            viewModel.queueFor(contentId)
-                                ?: loaded?.let { listOf(contentEpisodeMap(it, cached?.albumName)) to 0 }
-                        Button(
-                            onClick = {
-                                val (episodes, index) = queue() ?: return@Button
-                                playerConnection?.playQueue(OdysseyQueue(context, episodes, index))
-                            },
-                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.play),
-                                contentDescription = null,
-                                modifier = Modifier.size(ButtonDefaults.IconSize),
-                            )
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(stringResource(R.string.play))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val (episodes, index) = queue() ?: return@OutlinedButton
-                                playerConnection?.playNext(odysseyEpisodeToMediaItem(context, episodes[index]))
-                            },
-                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.playlist_play),
-                                contentDescription = null,
-                                modifier = Modifier.size(ButtonDefaults.IconSize),
-                            )
-                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                            Text(stringResource(R.string.play_next))
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                if (description != null) {
-                    Text(text = description, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(24.dp))
-                }
-
-                when {
-                    loaded == null && !failed -> {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.height(24.dp))
-                    }
-                    loaded == null -> {
-                        Text(
-                            text = "Couldn't load this from the club.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(24.dp))
-                    }
-                    isArticle -> {
-                        ArticleBody(
-                            html = loaded.contentBody?.takeIf { it.isNotBlank() } ?: loaded.contentBodyHtml.orEmpty(),
-                            onClubLink = viewModel::openClubLink,
-                        )
-                        Spacer(Modifier.height(24.dp))
-                    }
-                    else -> {
-                        // Air date, themes, characters, crew, devotional, recommendations - from
-                        // the same details, already loaded.
-                        OdysseyEpisodeExtraDetails(navController, contentId, albums, description = null)
-                        Spacer(Modifier.height(24.dp))
                     }
                 }
             }
+
+            if (isAudio) {
+                Spacer(Modifier.height(16.dp))
+                HeaderActionButtons(
+                    actions = listOf(
+                        HeaderAction(
+                            R.drawable.ml_playlist_play,
+                            stringResource(R.string.play_next),
+                            onClick = {
+                                queue?.let { (episodes, index) ->
+                                    playerConnection?.playNext(odysseyEpisodeToMediaItem(context, episodes[index]))
+                                }
+                            },
+                            enabled = queue != null,
+                        ),
+                        HeaderAction(
+                            R.drawable.ml_play_arrow,
+                            stringResource(R.string.play),
+                            onClick = {
+                                queue?.let { (episodes, index) ->
+                                    playerConnection?.playQueue(OdysseyQueue(context, episodes, index))
+                                }
+                            },
+                            enabled = queue != null,
+                        ),
+                    ),
+                ) {
+                    // Download, like and add to playlist, once there's something to act on.
+                    queue?.let { (episodes, index) -> EpisodeMoreOptionsButton(viewModel = viewModel, episode = episodes[index]) }
+                }
+            }
+
+            when {
+                loaded == null && !failed -> {
+                    Spacer(Modifier.height(24.dp))
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .align(Alignment.CenterHorizontally),
+                    )
+                }
+                loaded == null -> {
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        text = "Couldn't load this from the club.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                isArticle -> {
+                    Spacer(Modifier.height(24.dp))
+                    if (description != null) {
+                        Text(text = description, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(24.dp))
+                    }
+                    ArticleBody(
+                        html = loaded.contentBody?.takeIf { it.isNotBlank() } ?: loaded.contentBodyHtml.orEmpty(),
+                        onClubLink = viewModel::openClubLink,
+                    )
+                }
+                else -> {
+                    // The description, air date, themes, characters, crew, devotional and
+                    // recommendations, in the episode page's own groups.
+                    OdysseyEpisodeExtraDetails(
+                        navController,
+                        contentId,
+                        albums,
+                        description = description,
+                        showRecommendations = !isAudiobook,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
         }
 
-        DetailsBackButton(onClick = navController::navigateUp)
+        IconButton(
+            onClick = navController::navigateUp,
+            shapes = IconButtonDefaults.shapes(),
+            modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ml_arrow_back),
+                contentDescription = "Back",
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 

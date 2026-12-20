@@ -81,6 +81,11 @@ fun SettingsScreen(
                 onClick = { navController.navigate("settings/storage") },
             )
             PreferenceEntry(
+                title = { Text("Updates") },
+                icon = { Icon(painterResource(R.drawable.update), null) },
+                onClick = { navController.navigate("settings/updates") },
+            )
+            PreferenceEntry(
                 title = { Text(stringResource(R.string.about)) },
                 icon = { Icon(painterResource(R.drawable.info), null) },
                 onClick = { navController.navigate("settings/about") },

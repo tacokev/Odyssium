@@ -46,6 +46,8 @@ import com.skintclub.odyssey.ui.menu.CreatePlaylistDialog
 import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
 import com.skintclub.odyssey.utils.rememberPreference
+import com.skintclub.odyssey.ui.component.TabTopAppBar
+import com.skintclub.odyssey.ui.component.TopBarIconButton
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 
 /** Fixed, always-present tiles shown above the user's own cached playlists. */
@@ -207,35 +209,33 @@ fun OdysseyPlaylistsScreen(
         }
     }
 
-    TopAppBar(
-        title = { Text(stringResource(R.string.filter_library)) },
-        actions = {
-            IconButton(onClick = { showCreateDialog = true }) {
-                Icon(
-                    painter = painterResource(R.drawable.add),
-                    contentDescription = "New playlist",
-                )
-            }
-            IconButton(onClick = { navController.navigate("stats") }) {
-                Icon(
-                    painter = painterResource(R.drawable.trending_up),
-                    contentDescription = stringResource(R.string.stats),
-                )
-            }
-            IconButton(onClick = { navController.navigate("history") }) {
-                Icon(
-                    painter = painterResource(R.drawable.history),
-                    contentDescription = stringResource(R.string.history),
-                )
-            }
-            IconButton(onClick = { navController.navigate("settings") }) {
-                Icon(
-                    painter = painterResource(R.drawable.settings),
-                    contentDescription = null,
-                )
-            }
-        },
+    TabTopAppBar(
+        title = stringResource(R.string.filter_library),
         scrollBehavior = scrollBehavior,
-        colors = collapsingTopAppBarColors(),
-    )
+    ) { floating ->
+        TopBarIconButton(
+            onClick = { showCreateDialog = true },
+            floating = floating,
+            icon = R.drawable.add,
+            contentDescription = "New playlist",
+        )
+        TopBarIconButton(
+            onClick = { navController.navigate("stats") },
+            floating = floating,
+            icon = R.drawable.trending_up,
+            contentDescription = stringResource(R.string.stats),
+        )
+        TopBarIconButton(
+            onClick = { navController.navigate("history") },
+            floating = floating,
+            icon = R.drawable.history,
+            contentDescription = stringResource(R.string.history),
+        )
+        TopBarIconButton(
+            onClick = { navController.navigate("settings") },
+            floating = floating,
+            icon = R.drawable.settings,
+            contentDescription = null,
+        )
+    }
 }

@@ -35,6 +35,7 @@ import com.skintclub.odyssey.club.ODYSSEY_VIDEOS_ROUTE
 import com.skintclub.odyssey.club.ODYSSEY_VIDEO_SHELF_ROUTE
 import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
 import com.skintclub.odyssey.ui.screens.settings.AboutScreen
+import com.skintclub.odyssey.ui.screens.settings.UpdateSettings
 import com.skintclub.odyssey.ui.screens.settings.AccountSettings
 import com.skintclub.odyssey.ui.screens.settings.AppearanceSettings
 import com.skintclub.odyssey.ui.screens.settings.PLAYER_STYLE_SETTINGS_ROUTE
@@ -262,6 +263,9 @@ fun NavGraphBuilder.navigationBuilder(
     }
     screen("settings/storage") {
         StorageSettings(navController, scrollBehavior, odysseyViewModel)
+    }
+    screen("settings/updates") {
+        UpdateSettings(navController, scrollBehavior)
     }
     screen("settings/about") {
         AboutScreen(navController, scrollBehavior)

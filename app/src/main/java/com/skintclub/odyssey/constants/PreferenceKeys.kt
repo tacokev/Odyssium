@@ -3,6 +3,7 @@ package com.skintclub.odyssey.constants
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.time.LocalDateTime
@@ -11,9 +12,21 @@ import java.time.ZoneOffset
 /** Superseded by [ThemeColorSourceKey]; still read once, as that setting's default, so the old
  * switch's choice carries over (on -> artwork, off -> wallpaper). */
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
+/** Superseded by [MaterialYouKey], [ArtworkThemeKey] and [ThemeSeedColorKey]; still read once, as
+ * their defaults, so its choice carries over. */
 val ThemeColorSourceKey = stringPreferencesKey("themeColorSource")
 val DarkModeKey = stringPreferencesKey("darkMode")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
+val MaterialYouKey = booleanPreferencesKey("materialYou")
+val ArtworkThemeKey = booleanPreferencesKey("artworkTheme")
+val ThemeSeedColorKey = intPreferencesKey("themeSeedColor")
+val ThemePaletteStyleKey = stringPreferencesKey("themePaletteStyle")
+
+/** Whether the app checks GitHub for a new release when it opens (at most once a day). */
+val AutoUpdateCheckKey = booleanPreferencesKey("autoUpdateCheck")
+val LastUpdateCheckKey = longPreferencesKey("lastUpdateCheck")
+/** A release the user chose to skip: the launch check doesn't offer it again. */
+val SkippedUpdateVersionKey = stringPreferencesKey("skippedUpdateVersion")
 /** On (the default): pages open with the expressive grow-and-fade. Off: the basic slide. */
 val ExpressiveNavAnimationsKey = booleanPreferencesKey("expressiveNavAnimations")
 val DefaultOpenTabKey = stringPreferencesKey("defaultOpenTab")
@@ -300,6 +313,8 @@ enum class MiniPlayerStyle {
 }
 
 val CompactNavigationBarKey = booleanPreferencesKey("compactNavigationBar")
+val FloatingNavBarKey = booleanPreferencesKey("floatingNavBar")
+val FloatingTopBarKey = booleanPreferencesKey("floatingTopBar")
 val ShowLyricsKey = booleanPreferencesKey("showLyrics")
 val LyricsTextPositionKey = stringPreferencesKey("lyricsTextPosition")
 val PlayerTextAlignmentKey = stringPreferencesKey("playerTextAlignment")

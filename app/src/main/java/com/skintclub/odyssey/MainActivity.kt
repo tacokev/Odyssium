@@ -44,6 +44,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -132,9 +133,10 @@ import com.skintclub.odyssey.ui.screens.*
 import com.skintclub.odyssey.ui.screens.search.OdysseySearchResultsList
 import com.skintclub.odyssey.ui.screens.search.TranscriptSearchResultsList
 import com.skintclub.odyssey.ui.screens.settings.DarkMode
-import com.skintclub.odyssey.ui.screens.settings.ThemeColorSource
-import com.skintclub.odyssey.ui.screens.settings.rememberThemeColorSource
-import com.skintclub.odyssey.ui.theme.ColorSaver
+import com.skintclub.odyssey.ui.screens.settings.rememberArtworkTheme
+import com.skintclub.odyssey.ui.screens.settings.rememberMaterialYou
+import com.skintclub.odyssey.ui.screens.settings.rememberThemePaletteStyle
+import com.skintclub.odyssey.ui.screens.settings.rememberThemeSeedColor
 import com.skintclub.odyssey.ui.theme.DefaultThemeColor
 import com.skintclub.odyssey.ui.theme.InnerTuneTheme
 import com.skintclub.odyssey.ui.theme.extractThemeColor
@@ -181,6 +183,12 @@ import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.WideNavigationRailItem
 import com.skintclub.odyssey.constants.NavigationRailWidth
+import com.skintclub.odyssey.ui.screens.settings.UpdateDialog
+import com.skintclub.odyssey.utils.AppRelease
+import com.skintclub.odyssey.utils.UpdateChecker
+import com.skintclub.odyssey.ui.component.FloatingNavItem
+import com.skintclub.odyssey.ui.component.FloatingNavigationBar
+import com.skintclub.odyssey.ui.component.FloatingNavigationBarHeight
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -348,7 +356,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val themeColorSource by rememberThemeColorSource()
+            val materialYou by rememberMaterialYou()
+            val artworkTheme by rememberArtworkTheme()
+            val themeSeedColor by rememberThemeSeedColor()
+            val themePaletteStyle by rememberThemePaletteStyle()
             val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)
             val pureBlack by rememberPreference(PureBlackKey, defaultValue = false)
             val isSystemInDarkTheme = isSystemInDarkTheme()
@@ -359,18 +370,18 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(useDarkTheme) {
                 setSystemBarAppearance(useDarkTheme)
             }
-            var themeColor by rememberSaveable(stateSaver = ColorSaver) {
-                mutableStateOf(DefaultThemeColor)
-            }
+            // The playing episode's cover color, with Material You and artwork colors on; null
+            // otherwise, or with nothing playing, which leaves the wallpaper's colors.
+            var artworkColor by remember { mutableStateOf<Color?>(null) }
 
-            LaunchedEffect(playerConnection, themeColorSource, isSystemInDarkTheme) {
+            LaunchedEffect(playerConnection, materialYou, artworkTheme) {
                 val playerConnection = playerConnection
-                if (themeColorSource != ThemeColorSource.ARTWORK || playerConnection == null) {
-                    themeColor = themeColorSource.seed ?: DefaultThemeColor
+                if (!materialYou || !artworkTheme || playerConnection == null) {
+                    artworkColor = null
                     return@LaunchedEffect
                 }
                 playerConnection.service.currentMediaMetadata.collectLatest { song ->
-                    themeColor =
+                    artworkColor =
                         if (song != null) {
                             withContext(Dispatchers.IO) {
                                 val result =
@@ -381,10 +392,10 @@ class MainActivity : ComponentActivity() {
                                             .allowHardware(false) // pixel access is not supported on Config#HARDWARE bitmaps
                                             .build(),
                                     )
-                                (result.drawable as? BitmapDrawable)?.bitmap?.extractThemeColor() ?: DefaultThemeColor
+                                (result.drawable as? BitmapDrawable)?.bitmap?.extractThemeColor()
                             }
                         } else {
-                            DefaultThemeColor
+                            null
                         }
                 }
             }
@@ -392,10 +403,10 @@ class MainActivity : ComponentActivity() {
             InnerTuneTheme(
                 darkTheme = useDarkTheme,
                 pureBlack = pureBlack,
-                themeColor = themeColor,
-                // Only a wallpaper-based source falls back to the wallpaper's palette; a fixed
-                // color (Default included) always builds from its own seed.
-                useWallpaperColors = themeColorSource.seed == null,
+                themeColor = if (materialYou) artworkColor ?: DefaultThemeColor else Color(themeSeedColor),
+                themeColorFromArtwork = materialYou && artworkColor != null,
+                useWallpaperColors = materialYou && artworkColor == null,
+                paletteStyle = themePaletteStyle,
             ) {
                 BoxWithConstraints(
                     modifier =
@@ -420,6 +431,8 @@ class MainActivity : ComponentActivity() {
 
                     val navigationItems = remember { Screens.MainScreens }
                     val compactNavigationBar by rememberPreference(CompactNavigationBarKey, defaultValue = false)
+                    val floatingNavigationBar by rememberPreference(FloatingNavBarKey, defaultValue = false)
+                    val floatingTopBar by rememberPreference(FloatingTopBarKey, defaultValue = false)
 
                     val topLevelScreens =
                         listOf(
@@ -454,7 +467,9 @@ class MainActivity : ComponentActivity() {
                     // The status bar strip (and the top bars that match it) take the bottom bar's
                     // tint on its tabs, so those screens' top and bottom match; everywhere else,
                     // the screens' own background, so the top reads as one surface with the page.
+                    // The floating bar has no tint of its own to match, so it's the surface there too.
                     val onBottomBarTab = maxWidth < 600.dp && // no bottom bar beside the wide-window rail
+                        !floatingNavigationBar &&
                         navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }
                     val topBarColor by animateColorAsState(
                         when {
@@ -465,7 +480,11 @@ class MainActivity : ComponentActivity() {
                         tween(NAV_ANIM_MS),
                         label = "topBarColor",
                     )
-                    val fullNavigationBarHeight = if (compactNavigationBar) CompactNavigationBarHeight else NavigationBarHeight
+                    val fullNavigationBarHeight = when {
+                        floatingNavigationBar -> FloatingNavigationBarHeight
+                        compactNavigationBar -> CompactNavigationBarHeight
+                        else -> NavigationBarHeight
+                    }
                     // Wide windows (tablets, unfolded foldables, most landscape phones) get a
                     // navigation rail down the left edge instead of the floating bottom pill.
                     val useNavigationRail = maxWidth >= 600.dp
@@ -971,13 +990,24 @@ class MainActivity : ComponentActivity() {
                             exit = fadeOut(),
                             modifier = Modifier.align(Alignment.TopCenter),
                         ) {
-                            Surface(
-                                color = topBarColor,
-                                modifier =
+                            // The floating top bar has no bar to match, so on the tabs the scrim
+                            // fades out instead of ending in a hard edge.
+                            if (floatingTopBar && navBackStackEntry?.destination?.route in topLevelScreens) {
+                                Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .height(topInset),
-                            ) {}
+                                        .height(topInset + 16.dp)
+                                        .background(Brush.verticalGradient(listOf(topBarColor, topBarColor.copy(alpha = 0f)))),
+                                )
+                            } else {
+                                Surface(
+                                    color = topBarColor,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(topInset),
+                                ) {}
+                            }
                         }
 
                         AnimatedVisibility(
@@ -1131,34 +1161,55 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        Surface(
+                        val navigationBarModifier =
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset {
+                                    if (navigationBarHeight == 0.dp) {
+                                        IntOffset(
+                                            x = 0,
+                                            y = (bottomInset + fullNavigationBarHeight).roundToPx(),
+                                        )
+                                    } else {
+                                        val slideOffset =
+                                            (bottomInset + fullNavigationBarHeight) *
+                                                playerBottomSheetState.progress.coerceIn(
+                                                    0f,
+                                                    1f,
+                                                )
+                                        val hideOffset =
+                                            (bottomInset + fullNavigationBarHeight) *
+                                                (1 - navigationBarHeight / fullNavigationBarHeight)
+                                        IntOffset(
+                                            x = 0,
+                                            y = (slideOffset + hideOffset).roundToPx(),
+                                        )
+                                    }
+                                }
+                        // The floating bar is just its pill and search circle, the content showing
+                        // (and tappable) around them, so it gets no Surface strip behind it.
+                        if (floatingNavigationBar) {
+                            Box(navigationBarModifier) {
+                                FloatingNavigationBar(
+                                    items = listOf(
+                                        FloatingNavItem(stringResource(R.string.home), R.drawable.home, isHomeSelected, navigateHome),
+                                        FloatingNavItem(
+                                            stringResource(R.string.filter_library),
+                                            R.drawable.queue_music,
+                                            isPlaylistsSelected,
+                                            navigatePlaylists,
+                                        ),
+                                    ),
+                                    separate = FloatingNavItem(stringResource(R.string.search), R.drawable.search, active, activateSearch),
+                                    modifier = Modifier
+                                        .windowInsetsPadding(windowsInsets.only(WindowInsetsSides.Bottom))
+                                        .height(fullNavigationBarHeight),
+                                )
+                            }
+                        } else Surface(
                             color = navigationBarColor,
                             tonalElevation = navigationBarTonalElevation,
-                            modifier =
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .offset {
-                                        if (navigationBarHeight == 0.dp) {
-                                            IntOffset(
-                                                x = 0,
-                                                y = (bottomInset + fullNavigationBarHeight).roundToPx(),
-                                            )
-                                        } else {
-                                            val slideOffset =
-                                                (bottomInset + fullNavigationBarHeight) *
-                                                    playerBottomSheetState.progress.coerceIn(
-                                                        0f,
-                                                        1f,
-                                                    )
-                                            val hideOffset =
-                                                (bottomInset + fullNavigationBarHeight) *
-                                                    (1 - navigationBarHeight / fullNavigationBarHeight)
-                                            IntOffset(
-                                                x = 0,
-                                                y = (slideOffset + hideOffset).roundToPx(),
-                                            )
-                                        }
-                                    },
+                            modifier = navigationBarModifier,
                         ) {
                             Row(
                                 modifier =
@@ -1241,6 +1292,32 @@ class MainActivity : ComponentActivity() {
                             OdysseyWelcomeScreen(
                                 onLogin = { navController.navigate("odyssey_login") },
                                 onSkip = { coroutineScope.launch { dataStore.edit { it[WelcomeSeenKey] = true } } },
+                            )
+                        }
+
+                        // A new release on GitHub, found by the launch check: at most once a day,
+                        // with automatic checks on, and not a version the user chose to skip.
+                        var availableUpdate by remember { mutableStateOf<AppRelease?>(null) }
+                        LaunchedEffect(Unit) {
+                            val prefs = dataStore.data.first()
+                            if (!(prefs[AutoUpdateCheckKey] ?: true)) return@LaunchedEffect
+                            val now = System.currentTimeMillis()
+                            if (now - (prefs[LastUpdateCheckKey] ?: 0L) < UpdateChecker.CHECK_INTERVAL_MS) return@LaunchedEffect
+                            val release = runCatching { UpdateChecker.latestRelease() }.getOrNull() ?: return@LaunchedEffect
+                            dataStore.edit { it[LastUpdateCheckKey] = now }
+                            if (UpdateChecker.isNewer(release) && prefs[SkippedUpdateVersionKey] != release.version) {
+                                availableUpdate = release
+                            }
+                        }
+                        val showWelcome = isLoggedIntoClub == false && welcomeSeen == false && !inLoginFlow
+                        availableUpdate?.takeIf { !showWelcome }?.let { release ->
+                            UpdateDialog(
+                                release = release,
+                                onDismiss = { availableUpdate = null },
+                                onSkip = {
+                                    availableUpdate = null
+                                    coroutineScope.launch { dataStore.edit { it[SkippedUpdateVersionKey] = release.version } }
+                                },
                             )
                         }
                     }

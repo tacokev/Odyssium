@@ -1,3 +1,5 @@
+@file:kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.skintclub.odyssey.ui.screens
 
 import android.content.Context
@@ -57,9 +59,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -111,6 +121,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.AudioAttributes
@@ -478,7 +489,7 @@ fun AudiotriviaScreen(
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("SCORE", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                Text("Score", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                                 AnimatedContent(
                                     targetState = score,
                                     transitionSpec = {
@@ -487,7 +498,7 @@ fun AudiotriviaScreen(
                                     },
                                     label = "score",
                                 ) { value ->
-                                    Text("$value", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                    Text("$value", style = MaterialTheme.typography.headlineMediumEmphasized)
                                 }
                             }
                             AnimatedVisibility(visible = streak >= 2, enter = scaleIn(spring(Spring.DampingRatioMediumBouncy)) + fadeIn(), exit = fadeOut()) {
@@ -500,7 +511,7 @@ fun AudiotriviaScreen(
                                     )
                                 }
                             }
-                            FilledTonalButton(onClick = ::endSession) {
+                            FilledTonalButton(onClick = ::endSession, shapes = ButtonDefaults.shapes()) {
                                 Icon(painterResource(R.drawable.stop), contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("End")
@@ -511,7 +522,7 @@ fun AudiotriviaScreen(
 
                         Text(
                             if (round > 0) "Round $round" else "Audiotrivia",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             color = colors.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(16.dp))
@@ -547,14 +558,21 @@ fun AudiotriviaScreen(
                                         model = reveal.imageUrl?.let { revealCoverRequest(context, it) },
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(REVEAL_COVER_DP.dp).clip(CircleShape).background(colors.surfaceVariant),
+                                        modifier = Modifier
+                                            .size(REVEAL_COVER_DP.dp)
+                                            .clip(MaterialShapes.Cookie9Sided.toShape())
+                                            .background(colors.surfaceVariant),
                                     )
+                                } else if (phase == Phase.LOADING || phase == Phase.WAITING) {
+                                    LoadingIndicator(modifier = Modifier.size(96.dp))
                                 } else {
-                                    Equalizer(
-                                        active = phase == Phase.PLAYING,
-                                        color = colors.primary,
-                                        modifier = Modifier.size(110.dp, 66.dp),
-                                    )
+                                    ClipCookie(spinning = phase == Phase.PLAYING, size = 156.dp) {
+                                        Equalizer(
+                                            active = phase == Phase.PLAYING,
+                                            color = colors.onPrimaryContainer,
+                                            modifier = Modifier.size(88.dp, 52.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -576,8 +594,7 @@ fun AudiotriviaScreen(
                         ) { text ->
                             Text(
                                 text,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleLargeEmphasized,
                                 color = when {
                                     phase == Phase.REVEAL && lastResult?.correct == true -> colors.primary
                                     text == feedback && phase == Phase.PLAYING -> colors.error
@@ -589,7 +606,7 @@ fun AudiotriviaScreen(
                         AnimatedVisibility(visible = phase == Phase.REVEAL, enter = fadeIn(tween(250, delayMillis = 120)) + slideInVertically { it / 3 }, exit = fadeOut()) {
                             Text(
                                 lastResult?.title.orEmpty(),
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.headlineSmallEmphasized,
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -633,6 +650,7 @@ fun AudiotriviaScreen(
                                 if (phase == Phase.PLAYING) feedback = null
                             },
                             singleLine = true,
+                            shape = CircleShape,
                             placeholder = { Text(if (sessionRequirePart) "Episode name (and part)" else "Episode name") },
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { submit() }),
@@ -656,8 +674,13 @@ fun AudiotriviaScreen(
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { skipped = true }, enabled = phase == Phase.PLAYING) {
+                            FilledTonalButton(
+                                onClick = { skipped = true },
+                                enabled = phase == Phase.PLAYING,
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
                                 Text("Skip")
+                                Spacer(Modifier.width(4.dp))
                                 Icon(painterResource(R.drawable.skip_next), contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                         }
@@ -725,13 +748,12 @@ private fun AudiotriviaStartPage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(140.dp)) {
-                    ClipRing(phase = Phase.REVEAL, progress = 0f, modifier = Modifier.fillMaxSize())
-                    Equalizer(active = true, color = colors.primary, modifier = Modifier.size(80.dp, 48.dp))
+                ClipCookie(spinning = true, size = 148.dp) {
+                    Equalizer(active = true, color = colors.onPrimaryContainer, modifier = Modifier.size(80.dp, 48.dp))
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Audiotrivia", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text("Audiotrivia", style = MaterialTheme.typography.displaySmallEmphasized)
                     Surface(
                         shape = CircleShape,
                         color = colors.tertiaryContainer,
@@ -763,12 +785,20 @@ private fun AudiotriviaStartPage(
                 }
                 Button(
                     onClick = onStart,
-                    contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp),
-                    modifier = Modifier.padding(vertical = 20.dp),
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+                    modifier = Modifier
+                        .padding(vertical = 20.dp)
+                        .heightIn(min = ButtonDefaults.MediumContainerHeight)
+                        .widthIn(min = 200.dp),
                 ) {
-                    Icon(painterResource(R.drawable.play), contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Start", style = MaterialTheme.typography.titleMedium)
+                    Icon(
+                        painterResource(R.drawable.play),
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MediumContainerHeight)),
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.iconSpacingFor(ButtonDefaults.MediumContainerHeight)))
+                    Text("Start", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
                 }
             }
         }
@@ -805,18 +835,20 @@ private fun AudiotriviaStartPage(
             item {
                 Text(
                     "Past sessions",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.primary,
-                    modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp),
                 )
             }
-            items(sessions, key = { it.startedAt }) { session ->
+            itemsIndexed(sessions, key = { _, it -> it.startedAt }) { index, session ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 1.5.dp)
+                        .clip(segmentShape(index, sessions.size))
+                        .background(colors.surfaceContainerHigh)
                         .clickable { onOpenSession(session) }
-                        .padding(horizontal = 32.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -833,7 +865,7 @@ private fun AudiotriviaStartPage(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    Text("${session.score}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colors.primary)
+                    Text("${session.score}", style = MaterialTheme.typography.titleLargeEmphasized, color = colors.primary)
                 }
             }
         }
@@ -872,7 +904,7 @@ private fun SessionSummary(
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurfaceVariant,
             )
-            Text("$shownScore", fontSize = 72.sp, fontWeight = FontWeight.Black, color = colors.primary)
+            Text("$shownScore", style = MaterialTheme.typography.displayLargeEmphasized, fontSize = 72.sp, color = colors.primary)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 12.dp)) {
                 SummaryStat("$correct/${results.size}", "correct")
                 SummaryStat("${if (results.isEmpty()) 0 else correct * 100 / results.size}%", "accuracy")
@@ -894,13 +926,16 @@ private fun SessionSummary(
                                 alpha = shown.value.coerceIn(0f, 1f)
                                 translationY = (1f - shown.value) * 24.dp.toPx()
                             }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 1.5.dp)
+                            .clip(segmentShape(index, results.size))
+                            .background(colors.surfaceContainerHigh)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         AsyncImage(
                             model = result.imageUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(44.dp).clip(CircleShape).background(colors.surfaceVariant),
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(colors.surfaceVariant),
                         )
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(result.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -926,10 +961,10 @@ private fun SessionSummary(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
                 if (isPast) {
-                    Button(onClick = onDone, modifier = Modifier.weight(1f)) { Text("Back") }
+                    Button(onClick = onDone, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Back") }
                 } else {
-                    OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f)) { Text("Done") }
-                    Button(onClick = onPlayAgain, modifier = Modifier.weight(1f)) { Text("Play again") }
+                    OutlinedButton(onClick = onDone, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Done") }
+                    Button(onClick = onPlayAgain, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Play again") }
                 }
             }
         }
@@ -938,25 +973,19 @@ private fun SessionSummary(
 
 @Composable
 private fun SummaryStat(value: String, label: String) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(value, style = MaterialTheme.typography.titleLargeEmphasized)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 /** The countdown ring: runs down over the clip, warming to the error color in its last few
- * seconds; a spinning arc while a clip loads. */
+ * seconds; just its track while a clip loads (the loading indicator inside shows that). */
 @Composable
 private fun ClipRing(phase: Phase, progress: Float, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val spin by rememberInfiniteTransition(label = "ringSpin").animateFloat(
-        0f,
-        360f,
-        infiniteRepeatable(tween(1100, easing = LinearEasing)),
-        label = "ringSpinAngle",
-    )
     val shown by animateFloatAsState(
         if (phase == Phase.PLAYING) 1f - progress else if (phase == Phase.REVEAL) 1f else 0f,
         if (phase == Phase.PLAYING) tween(80, easing = LinearEasing) else spring(Spring.DampingRatioMediumBouncy),
@@ -969,21 +998,44 @@ private fun ClipRing(phase: Phase, progress: Float, modifier: Modifier) {
         val inset = stroke / 2
         val arcSize = Size(size.width - stroke, size.height - stroke)
         drawArc(colors.surfaceContainerHighest, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-        if (phase == Phase.LOADING || phase == Phase.WAITING) {
-            drawArc(colors.primary, spin - 90f, 70f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        } else {
+        if (phase != Phase.LOADING && phase != Phase.WAITING) {
             drawArc(arcColor, -90f, 360f * shown, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
     }
 }
 
-/** Seven bars bouncing out of step - just for show, not driven by the audio. */
+/** A cookie-shaped badge in the primary container color, slowly turning while [spinning]. */
+@Composable
+private fun ClipCookie(spinning: Boolean, size: Dp, content: @Composable () -> Unit) {
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(spinning) {
+        if (!spinning) return@LaunchedEffect
+        while (true) {
+            turn.animateTo(turn.value + 360f, tween(24_000, easing = LinearEasing))
+        }
+    }
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(size)) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { rotationZ = turn.value }
+                .clip(MaterialShapes.Cookie9Sided.toShape())
+                .background(MaterialTheme.colorScheme.primaryContainer),
+        )
+        content()
+    }
+}
+
+/** How many times faster than the slowest each bar moves; whole numbers, so the loop is seamless. */
+private val EqualizerSpeeds = intArrayOf(1, 2, 1, 3, 2, 1, 2)
+
+/** Seven bars swaying out of step - just for show, not driven by the audio. */
 @Composable
 private fun Equalizer(active: Boolean, color: Color, modifier: Modifier) {
     val t by rememberInfiniteTransition(label = "eq").animateFloat(
         0f,
         (2 * PI).toFloat(),
-        infiniteRepeatable(tween(1300, easing = LinearEasing)),
+        infiniteRepeatable(tween(4800, easing = LinearEasing)),
         label = "eqPhase",
     )
     val level by animateFloatAsState(if (active) 1f else 0.12f, spring(Spring.DampingRatioMediumBouncy), label = "eqLevel")
@@ -992,7 +1044,9 @@ private fun Equalizer(active: Boolean, color: Color, modifier: Modifier) {
         val gap = size.width / (bars * 2f)
         val barWidth = gap
         for (i in 0 until bars) {
-            val wave = abs(sin(t * (1 + i % 3) + i * 1.7f))
+            // A smooth rise and fall (not abs(sin), which bounces twice as often with a hard
+            // edge at the bottom): the slowest bar takes 4.8s, the quickest 1.6s.
+            val wave = (sin(t * EqualizerSpeeds[i] + i * 1.7f) + 1f) / 2f
             val h = size.height * (0.15f + 0.85f * wave * level).coerceAtMost(1f)
             val x = i * (barWidth + gap) + gap / 2
             drawRoundRect(
@@ -1108,6 +1162,19 @@ private class TriviaClipPlayer(context: Context, downloadCache: SimpleCache) {
     private companion object {
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     }
+}
+
+/** One row of a segmented group, like the app's info cards: round outer corners on the first
+ * and last rows, small ones between. */
+private fun segmentShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 20.dp
+    val inner = 4.dp
+    return RoundedCornerShape(
+        topStart = if (index == 0) outer else inner,
+        topEnd = if (index == 0) outer else inner,
+        bottomStart = if (index == count - 1) outer else inner,
+        bottomEnd = if (index == count - 1) outer else inner,
+    )
 }
 
 /** The size the answer's cover is shown at. */

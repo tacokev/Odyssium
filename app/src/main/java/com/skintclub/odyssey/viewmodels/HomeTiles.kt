@@ -27,8 +27,8 @@ data class HomeCategory(
 /** The audiobooks grid, one cover per book. */
 const val ODYSSEY_AUDIOBOOKS_ROUTE = "odyssey_audiobooks"
 
-/** How many covers each Home tile's collage shows. */
-const val HOME_COLLAGE_COVER_COUNT = 6
+/** How many covers each Home tile's collage shows: a full-width tile fits 4 columns of 2. */
+const val HOME_COLLAGE_COVER_COUNT = 8
 
 fun homeCategoriesFrom(
     clubClient: ClubClient,

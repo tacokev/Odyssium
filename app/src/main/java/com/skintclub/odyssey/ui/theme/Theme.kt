@@ -17,10 +17,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.palette.graphics.Palette
 import com.google.material.color.dynamiccolor.DynamicScheme
 import com.google.material.color.hct.Hct
+import com.google.material.color.scheme.SchemeContent
+import com.google.material.color.scheme.SchemeExpressive
+import com.google.material.color.scheme.SchemeFruitSalad
+import com.google.material.color.scheme.SchemeMonochrome
+import com.google.material.color.scheme.SchemeNeutral
+import com.google.material.color.scheme.SchemeRainbow
 import com.google.material.color.scheme.SchemeTonalSpot
+import com.google.material.color.scheme.SchemeVibrant
+import com.skintclub.odyssey.ui.screens.settings.ThemePaletteStyle
 import com.google.material.color.score.Score
 
 val DefaultThemeColor = Color(0xFF4285F4)
@@ -30,25 +39,27 @@ fun InnerTuneTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     pureBlack: Boolean = false,
     themeColor: Color = DefaultThemeColor,
-    /** Whether [DefaultThemeColor] means "use the wallpaper's Material You palette" (Android
-     * 12+) rather than the fixed default blue. */
+    /** Whether [themeColor] came from the playing episode's artwork, for [ThemePaletteStyle.DYNAMIC]. */
+    themeColorFromArtwork: Boolean = false,
+    /** Whether to use the wallpaper's Material You colors (Android 12+) instead of [themeColor]. */
     useWallpaperColors: Boolean = true,
+    paletteStyle: ThemePaletteStyle = ThemePaletteStyle.DYNAMIC,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val useWallpaper = useWallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val wallpaperSeed =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) colorResource(android.R.color.system_accent1_500) else DefaultThemeColor
     val colorScheme =
-        remember(darkTheme, pureBlack, themeColor, useWallpaperColors) {
-            if (themeColor == DefaultThemeColor && useWallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) {
-                    dynamicDarkColorScheme(context).pureBlack(pureBlack)
-                } else {
-                    dynamicLightColorScheme(context)
-                }
-            } else {
-                SchemeTonalSpot(Hct.fromInt(themeColor.toArgb()), darkTheme, 0.0)
-                    .toColorScheme()
-                    .pureBlack(darkTheme && pureBlack)
-            }
+        remember(darkTheme, pureBlack, themeColor, themeColorFromArtwork, useWallpaper, wallpaperSeed, paletteStyle) {
+            when {
+                // The system's own scheme is tonal spot; any other style is generated from the
+                // wallpaper's accent instead.
+                useWallpaper && resolvePaletteStyle(paletteStyle, wallpaperSeed, false) == ThemePaletteStyle.TONAL_SPOT ->
+                    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                useWallpaper -> themeColorScheme(wallpaperSeed, darkTheme, paletteStyle)
+                else -> themeColorScheme(themeColor, darkTheme, paletteStyle, themeColorFromArtwork)
+            }.pureBlack(darkTheme && pureBlack)
         }
 
     val motionScheme = remember { MotionScheme.expressive() }
@@ -59,6 +70,43 @@ fun InnerTuneTheme(
         motionScheme = motionScheme,
         content = content,
     )
+}
+
+/** A color scheme built from [seedColor] in [paletteStyle], after Metrolist's. */
+fun themeColorScheme(
+    seedColor: Color,
+    isDark: Boolean,
+    paletteStyle: ThemePaletteStyle,
+    seedFromArtwork: Boolean = false,
+): ColorScheme {
+    val hct = Hct.fromInt(seedColor.toArgb())
+    val scheme = when (resolvePaletteStyle(paletteStyle, seedColor, seedFromArtwork)) {
+        ThemePaletteStyle.VIBRANT -> SchemeVibrant(hct, isDark, 0.0)
+        ThemePaletteStyle.EXPRESSIVE -> SchemeExpressive(hct, isDark, 0.0)
+        ThemePaletteStyle.RAINBOW -> SchemeRainbow(hct, isDark, 0.0)
+        ThemePaletteStyle.FRUIT_SALAD -> SchemeFruitSalad(hct, isDark, 0.0)
+        ThemePaletteStyle.MONOCHROME -> SchemeMonochrome(hct, isDark, 0.0)
+        ThemePaletteStyle.NEUTRAL -> SchemeNeutral(hct, isDark, 0.0)
+        ThemePaletteStyle.CONTENT -> SchemeContent(hct, isDark, 0.0)
+        else -> SchemeTonalSpot(hct, isDark, 0.0)
+    }
+    return scheme.toColorScheme()
+}
+
+/** [ThemePaletteStyle.DYNAMIC] picks a real style: by how colorful artwork is, else tonal spot. */
+private fun resolvePaletteStyle(
+    paletteStyle: ThemePaletteStyle,
+    seedColor: Color,
+    seedFromArtwork: Boolean,
+): ThemePaletteStyle {
+    if (paletteStyle != ThemePaletteStyle.DYNAMIC) return paletteStyle
+    if (!seedFromArtwork) return ThemePaletteStyle.TONAL_SPOT
+    val chroma = Hct.fromInt(seedColor.toArgb()).chroma
+    return when {
+        chroma < 24.0 -> ThemePaletteStyle.NEUTRAL
+        chroma < 48.0 -> ThemePaletteStyle.TONAL_SPOT
+        else -> ThemePaletteStyle.VIBRANT
+    }
 }
 
 fun Bitmap.extractThemeColor(): Color {

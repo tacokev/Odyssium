@@ -81,6 +81,7 @@ import kotlinx.coroutines.CancellationException
  * page opens - shown from the session cache immediately when it's already been fetched,
  * otherwise fetched here, and that fetch is cancelled if the page is left (or replaced, as the
  * randomizer does) before it finishes. Each field only appears when the club actually has it.
+ * [showRecommendations] off leaves out "You might also like" (audiobooks don't get it).
  */
 @Composable
 fun OdysseyEpisodeExtraDetails(
@@ -88,6 +89,7 @@ fun OdysseyEpisodeExtraDetails(
     contentId: String?,
     albums: List<OdysseyAlbum>,
     description: String?,
+    showRecommendations: Boolean = true,
 ) {
     val context = LocalContext.current
     val clubClient = remember { ClubClient(context) }
@@ -116,7 +118,8 @@ fun OdysseyEpisodeExtraDetails(
 
     val about = remember(details) { details?.let(::aboutSegments).orEmpty() }
     val showLoading = details == null && loading
-    if (description == null && !showLoading && about.isEmpty() && details?.let { recommendationsOf(it, contentId) }.isNullOrEmpty()) return
+    val recommendations = details?.takeIf { showRecommendations }?.let { recommendationsOf(it, contentId) }.orEmpty()
+    if (description == null && !showLoading && about.isEmpty() && recommendations.isEmpty()) return
 
     // Already-cached details show straight away; fetched ones fade and slide up into place.
     val slideOffset = with(LocalDensity.current) { 24.dp.roundToPx() }
@@ -151,7 +154,6 @@ fun OdysseyEpisodeExtraDetails(
         }
     }
 
-    val recommendations = details?.let { recommendationsOf(it, contentId) }.orEmpty()
     val recsState = remember(contentId) { MutableTransitionState(recommendations.isNotEmpty()) }
     recsState.targetState = recommendations.isNotEmpty()
     AnimatedVisibility(

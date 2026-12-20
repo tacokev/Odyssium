@@ -92,6 +92,7 @@ import com.google.gson.JsonParser
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.constants.ThumbnailCornerRadius
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.playback.queues.OdysseyQueue
 import com.skintclub.odyssey.playback.queues.extractAlbumYear
@@ -176,6 +177,7 @@ fun OdysseyEpisodeDetailsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
+                        .clip(RoundedCornerShape(ThumbnailCornerRadius))
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) {
                     if (metadata.thumbnailUrl != null) {
@@ -527,66 +529,6 @@ fun ExpressiveCard(
             }
             content()
         }
-    }
-}
-
-/** A details page's cover art, fading into the background toward the bottom. Used by the
- * content page (podcasts, articles...). */
-@Composable
-internal fun DetailsPoster(imageUrl: String?) {
-    Box {
-        if (imageUrl != null) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(380.dp),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(380.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(380.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to Color.Transparent,
-                            0.55f to Color.Transparent,
-                            1f to MaterialTheme.colorScheme.background,
-                        ),
-                    ),
-                ),
-        )
-    }
-}
-
-/** The round back button over a details page's cover art. */
-@Composable
-internal fun DetailsBackButton(onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        colors = IconButtonDefaults.iconButtonColors(
-            containerColor = Color.Black.copy(alpha = 0.35f),
-            contentColor = Color.White,
-        ),
-        modifier = Modifier
-            .padding(12.dp)
-            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top)),
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.arrow_back),
-            contentDescription = null,
-        )
     }
 }
 
