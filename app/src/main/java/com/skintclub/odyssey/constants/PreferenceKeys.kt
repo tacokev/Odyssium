@@ -346,6 +346,7 @@ val OdysseySortReversedKey = booleanPreferencesKey("odysseySortReversed")
 val EpisodesSortReversedKey = booleanPreferencesKey("episodesSortReversed")
 val SeriesSortReversedKey = booleanPreferencesKey("seriesSortReversed")
 val CollectionsSortReversedKey = booleanPreferencesKey("collectionsSortReversed")
+val AudiobooksSortReversedKey = booleanPreferencesKey("audiobooksSortReversed")
 val PodcastsSortReversedKey = booleanPreferencesKey("podcastsSortReversed")
 val ClubContentGroupingsCacheKey = stringPreferencesKey("clubContentGroupingsCache")
 

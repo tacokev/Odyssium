@@ -988,6 +988,19 @@ class ClubClient(private val context: Context) {
         }
     }
 
+    /** The audiobook groupings ("Imagination Station Audiobooks", ...) that have anything
+     * playable. They don't have a grouping type of their own - they're filed alongside the
+     * prose books and comics - so they're picked out by name. */
+    fun audiobooksFrom(groupings: List<ClubGrouping>): List<ClubGrouping> {
+        val isPlayable = playableFilter()
+        return groupings
+            .filter { grouping ->
+                grouping.name.contains("audiobook", ignoreCase = true) &&
+                    grouping.contentList.any(isPlayable)
+            }
+            .distinctBy { it.id }
+    }
+
     /** The comics in the grouping cache: the "Elsewhere in Odyssey" arc groupings (type "Book
      * Series", like the prose books, store listings and audiobooks it's otherwise used for).
      * The cache only holds the newest few arcs - the full, ordered list comes from the club's
