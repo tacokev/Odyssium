@@ -340,6 +340,11 @@ class ClubClient(private val context: Context) {
         { isPlayableContent(it) || (includeVideos && it.type == "Video") }
 
     companion object {
+        /** The grouping cache's JSON as last parsed, and what it parsed to (see
+         * [getCachedContentGroupings]). Shared by every ClubClient, since there are many. */
+        @Volatile
+        private var parsedGroupingsCache: Pair<String, List<ClubGrouping>>? = null
+
         private val _loginLost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
         /** Fires whenever any request finds the club no longer accepts the stored login (its
@@ -1373,10 +1378,13 @@ class ClubClient(private val context: Context) {
 
     private suspend fun getCachedContentGroupings(): List<ClubGrouping>? = withContext(Dispatchers.IO) {
         val json = context.dataStore.data.first()[ClubContentGroupingsCacheKey] ?: return@withContext null
+        // The cache is several MB of JSON; Android Auto reads it on every tap, so an unchanged
+        // cache (the very same string DataStore holds in memory) isn't parsed again.
+        parsedGroupingsCache?.let { (source, parsed) -> if (source === json) return@withContext parsed }
         runCatching {
             val type = object : TypeToken<List<ClubGrouping>>() {}.type
             gson.fromJson<List<ClubGrouping>>(json, type)
-        }.getOrNull()
+        }.getOrNull()?.also { parsedGroupingsCache = json to it }
     }
 
     private suspend fun setCachedContentGroupings(groupings: List<ClubGrouping>, viewerId: String?) =

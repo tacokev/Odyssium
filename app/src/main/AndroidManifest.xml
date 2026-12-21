@@ -52,6 +52,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
+            <!-- "Play <episode> on Odyssium" from the phone's assistant (see takeVoiceSearch). -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
             <!-- Adventures in Odyssey Club links (see ClubLinks.kt). The club doesn't list this
                  app in its assetlinks.json, so Android can't verify the domain: from Android 12
                  on, these only open here once "Open by default" has the link enabled, which
@@ -110,6 +116,12 @@
                     android:scheme="odyssiumdiscord" />
             </intent-filter>
         </activity>
+
+        <!-- Cover art for Android Auto, which can't load web images (see AutoArtworkProvider). -->
+        <provider
+            android:name=".playback.AutoArtworkProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -10,6 +10,9 @@ import coil.imageLoader
 import com.skintclub.odyssey.club.ClubAuthException
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubGrouping
+import com.skintclub.odyssey.club.OdysseyLiveLibrary
+import com.skintclub.odyssey.club.contentByIdOf
+import com.skintclub.odyssey.club.withLocalPlaylists
 import com.skintclub.odyssey.club.ClubContent
 import com.skintclub.odyssey.club.ClubLink
 import com.skintclub.odyssey.club.ComicSeriesSnapshot
@@ -128,26 +131,12 @@ class OdysseyViewModel @Inject constructor(
      * the profile it belongs to. A local playlist's copy on the club (see [PlaylistClubSync])
      * is left out too, since the local playlist itself already shows. */
     val groupings = combine(_groupings, localPlaylists, selectedViewerId) { club, local, viewerId ->
-        val clubCopies = local.flatMap { playlist -> playlist.clubLinks.values.map { it.clubId } }.toSet()
-        val clubShown = club.filterNot { grouping ->
-            grouping.type == "Playlist" &&
-                (grouping.id in clubCopies || (viewerId != null && !grouping.viewerId.isNullOrBlank() && grouping.viewerId != viewerId))
-        }
-        val localShown = local.filter { viewerId == null || it.viewerId == null || it.viewerId == viewerId }
-        if (localShown.isEmpty()) {
-            clubShown
-        } else {
-            val contentById = contentById(club)
-            clubShown + localShown.map { it.toGrouping(contentById) }
-        }
+        withLocalPlaylists(club, local, viewerId)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Every piece of content in [groupings], by id. */
-    private fun contentById(groupings: List<ClubGrouping> = _groupings.value): Map<String, ClubContent> {
-        val contentById = HashMap<String, ClubContent>()
-        groupings.forEach { grouping -> grouping.contentList.forEach { contentById.putIfAbsent(it.id, it) } }
-        return contentById
-    }
+    private fun contentById(groupings: List<ClubGrouping> = _groupings.value): Map<String, ClubContent> =
+        contentByIdOf(groupings)
 
     /** Every playlist - the club's (official and the user's own) and the local ones. */
     val playlists = groupings
@@ -265,6 +254,11 @@ class OdysseyViewModel @Inject constructor(
     private var baseAlbums: List<OdysseyAlbum> = emptyList()
 
     init {
+        // Shares what the app shows (likes included, which only reach the grouping cache at
+        // the next refresh) with Android Auto, which otherwise reads the cache.
+        viewModelScope.launch {
+            groupings.collect { OdysseyLiveLibrary.groupings.value = it.ifEmpty { null } }
+        }
         viewModelScope.launch {
             checkMembershipExpiry()
             val cached = clubClient.getCachedGroupings()

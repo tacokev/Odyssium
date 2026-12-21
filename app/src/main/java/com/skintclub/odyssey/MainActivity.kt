@@ -1,5 +1,8 @@
 package com.skintclub.odyssey
 
+import android.app.SearchManager
+import android.provider.MediaStore
+import com.skintclub.odyssey.playback.OdysseyAutoLibrary
 import androidx.compose.foundation.layout.height
 
 import androidx.compose.foundation.layout.Arrangement
@@ -282,6 +285,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeClubLink(intent)
+        takeVoiceSearch(intent)
+    }
+
+    /** "Play <episode> on Odyssium", when the phone's assistant asks the app rather than its
+     * media session: plays what was named, the same way Android Auto's voice requests do. */
+    private fun takeVoiceSearch(intent: Intent?) {
+        if (intent?.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        val query = intent.getStringExtra(SearchManager.QUERY).orEmpty()
+        lifecycleScope.launch {
+            val playable = withContext(Dispatchers.IO) {
+                runCatching { OdysseyAutoLibrary(this@MainActivity, downloadUtil).resolveVoiceQuery(query) }.getOrNull()
+            } ?: return@launch
+            val connection = snapshotFlow { playerConnection }.filterNotNull().first()
+            connection.playQueue(OdysseyQueue(this@MainActivity, playable.episodes, playable.index))
+        }
     }
 
     /** Queues [intent]'s club link, if it has one: a tapped link's URL, or a shared one's text. */
@@ -328,7 +346,10 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // Only a fresh launch: after a rotation, savedInstanceState is set and the link that
         // opened the app has already been handled.
-        if (savedInstanceState == null) takeClubLink(intent)
+        if (savedInstanceState == null) {
+            takeClubLink(intent)
+            takeVoiceSearch(intent)
+        }
         // Android 13+ starts apps with notifications off. Without them there's no playback
         // notification, so no lock screen controls and the system freezes the app soon after
         // it leaves the screen, stopping the episode.
