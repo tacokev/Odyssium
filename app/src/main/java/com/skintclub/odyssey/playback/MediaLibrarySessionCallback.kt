@@ -2,12 +2,14 @@ package com.skintclub.odyssey.playback
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.DrawableRes
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.offline.Download
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -16,6 +18,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionCommands
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
@@ -51,27 +54,63 @@ class MediaLibrarySessionCallback
         var toggleLike: () -> Unit = {}
         var toggleLibrary: () -> Unit = {}
 
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean =
+            HeadsetSeekButtons.handle(context, session, controllerInfo, intent) ||
+                super.onMediaButtonEvent(session, controllerInfo, intent)
+
         // Media3 1.11's deprecated onConnect default grants no commands at all, which left the
         // notification controller unable to see the queue: no notification, no lock screen
         // controls, and no foreground service to keep playback alive in the background.
+        // Media3 also gives controllers that aren't system apps (smartwatch companions like the
+        // Pebble app, which drive the session through the platform's transport controls) only a
+        // handful of read-only commands, so their play, pause and skip were silently ignored.
+        // Every controller gets the full default set.
         @OptIn(UnstableApi::class)
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.ConnectionResult> {
+            val (sessionCommands, playerCommands) = commandsFor(session, controller)
+            return Futures.immediateFuture(MediaSession.ConnectionResult.accept(sessionCommands, playerCommands))
+        }
+
+        /** Re-applies the notification controller's commands, after the seek setting changes. */
+        @OptIn(UnstableApi::class)
+        fun refreshNotificationCommands(session: MediaSession) {
+            val controller = session.mediaNotificationControllerInfo ?: return
+            val (sessionCommands, playerCommands) = commandsFor(session, controller)
+            session.setAvailableCommands(controller, sessionCommands, playerCommands)
+        }
+
+        @OptIn(UnstableApi::class)
+        private fun commandsFor(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): Pair<SessionCommands, Player.Commands> {
             val connectionResult = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
-            return Futures.immediateFuture(
-                MediaSession.ConnectionResult.accept(
-                    connectionResult.availableSessionCommands
-                        .buildUpon()
-                        .add(MediaSessionConstants.CommandToggleLibrary)
-                        .add(MediaSessionConstants.CommandToggleLike)
-                        .add(MediaSessionConstants.CommandToggleShuffle)
-                        .add(MediaSessionConstants.CommandToggleRepeatMode)
-                        .build(),
-                    connectionResult.availablePlayerCommands,
-                ),
-            )
+            val sessionCommands = connectionResult.availableSessionCommands
+                .buildUpon()
+                .add(MediaSessionConstants.CommandToggleLibrary)
+                .add(MediaSessionConstants.CommandToggleLike)
+                .add(MediaSessionConstants.CommandToggleShuffle)
+                .add(MediaSessionConstants.CommandToggleRepeatMode)
+                .add(MediaSessionConstants.CommandSeekBack)
+                .add(MediaSessionConstants.CommandSeekForward)
+                .build()
+            val playerCommands = connectionResult.availablePlayerCommands
+                .buildUpon()
+                .addAll(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                .build()
+            return sessionCommands to
+                if (session.isMediaNotificationController(controller)) {
+                    HeadsetSeekButtons.notificationPlayerCommands(context, playerCommands)
+                } else {
+                    playerCommands
+                }
         }
 
         override fun onCustomCommand(
@@ -85,6 +124,8 @@ class MediaLibrarySessionCallback
                 MediaSessionConstants.ACTION_TOGGLE_LIBRARY -> toggleLibrary()
                 MediaSessionConstants.ACTION_TOGGLE_SHUFFLE -> session.player.shuffleModeEnabled = !session.player.shuffleModeEnabled
                 MediaSessionConstants.ACTION_TOGGLE_REPEAT_MODE -> session.player.toggleRepeatMode()
+                MediaSessionConstants.ACTION_SEEK_BACK -> HeadsetSeekButtons.seek(context, session.player, forward = false)
+                MediaSessionConstants.ACTION_SEEK_FORWARD -> HeadsetSeekButtons.seek(context, session.player, forward = true)
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }

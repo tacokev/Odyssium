@@ -1,5 +1,12 @@
 package com.skintclub.odyssey.ui.screens.settings
 
+import com.skintclub.odyssey.ui.component.PreferenceEntry
+import kotlin.math.roundToInt
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material3.Slider
+import androidx.annotation.DrawableRes
 import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
 import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
 import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
@@ -28,6 +35,12 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.constants.AudioNormalizationKey
 import com.skintclub.odyssey.constants.AudioQuality
 import com.skintclub.odyssey.constants.AudioQualityKey
+import com.skintclub.odyssey.constants.BLUETOOTH_SEEK_DEFAULT_SECONDS
+import com.skintclub.odyssey.constants.BLUETOOTH_SEEK_MAX_SECONDS
+import com.skintclub.odyssey.constants.BLUETOOTH_SEEK_MIN_SECONDS
+import com.skintclub.odyssey.constants.BluetoothFastForwardSecondsKey
+import com.skintclub.odyssey.constants.BluetoothRewindSecondsKey
+import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.AutoSkipNextOnErrorKey
 import com.skintclub.odyssey.constants.PersistentQueueKey
 import com.skintclub.odyssey.constants.SkipSilenceKey
@@ -51,6 +64,9 @@ fun PlayerSettings(
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
     val (audioNormalization, onAudioNormalizationChange) = rememberPreference(AudioNormalizationKey, defaultValue = true)
     val (autoSkipNextOnError, onAutoSkipNextOnErrorChange) = rememberPreference(AutoSkipNextOnErrorKey, defaultValue = false)
+    val (bluetoothSeek, onBluetoothSeekChange) = rememberPreference(BluetoothSeekButtonsKey, defaultValue = false)
+    var rewindSeconds by rememberPreference(BluetoothRewindSecondsKey, defaultValue = BLUETOOTH_SEEK_DEFAULT_SECONDS)
+    var fastForwardSeconds by rememberPreference(BluetoothFastForwardSecondsKey, defaultValue = BLUETOOTH_SEEK_DEFAULT_SECONDS)
     val (stopMusicOnTaskClear, onStopMusicOnTaskClearChange) = rememberPreference(StopMusicOnTaskClearKey, defaultValue = false)
 
     Column(
@@ -102,6 +118,27 @@ fun PlayerSettings(
                 onCheckedChange = onAutoSkipNextOnErrorChange,
             )
             SwitchPreference(
+                title = { Text(stringResource(R.string.bluetooth_seek_buttons)) },
+                description = stringResource(R.string.bluetooth_seek_buttons_desc),
+                icon = { Icon(painterResource(R.drawable.headphones), null) },
+                checked = bluetoothSeek,
+                onCheckedChange = onBluetoothSeekChange,
+            )
+            BluetoothSeekSlider(
+                title = stringResource(R.string.bluetooth_rewind),
+                icon = R.drawable.replay,
+                seconds = rewindSeconds,
+                onSecondsChange = { rewindSeconds = it },
+                enabled = bluetoothSeek,
+            )
+            BluetoothSeekSlider(
+                title = stringResource(R.string.bluetooth_fast_forward),
+                icon = R.drawable.fast_forward,
+                seconds = fastForwardSeconds,
+                onSecondsChange = { fastForwardSeconds = it },
+                enabled = bluetoothSeek,
+            )
+            SwitchPreference(
                 title = { Text(stringResource(R.string.stop_music_on_task_clear)) },
                 icon = { Icon(painterResource(R.drawable.clear_all), null) },
                 checked = stopMusicOnTaskClear,
@@ -123,6 +160,33 @@ fun PlayerSettings(
                     contentDescription = null,
                 )
             }
+        },
+    )
+}
+
+/** A 5-45 second slider, in 5 second steps, for one of the Bluetooth seek buttons. */
+@Composable
+private fun BluetoothSeekSlider(
+    title: String,
+    @DrawableRes icon: Int,
+    seconds: Int,
+    onSecondsChange: (Int) -> Unit,
+    enabled: Boolean,
+) {
+    val value = seconds.coerceIn(BLUETOOTH_SEEK_MIN_SECONDS, BLUETOOTH_SEEK_MAX_SECONDS)
+    PreferenceEntry(
+        title = { Text(title) },
+        description = pluralStringResource(R.plurals.n_seconds, value, value),
+        icon = { Icon(painterResource(icon), null) },
+        isEnabled = enabled,
+        content = {
+            Slider(
+                value = value.toFloat(),
+                onValueChange = { onSecondsChange((it / 5f).roundToInt() * 5) },
+                valueRange = BLUETOOTH_SEEK_MIN_SECONDS.toFloat()..BLUETOOTH_SEEK_MAX_SECONDS.toFloat(),
+                steps = (BLUETOOTH_SEEK_MAX_SECONDS - BLUETOOTH_SEEK_MIN_SECONDS) / 5 - 1,
+                enabled = enabled,
+            )
         },
     )
 }

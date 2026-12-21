@@ -66,6 +66,17 @@ enum class SeekIncrement(
     BACK_TEN_FORWARD_THIRTY(10_000L, 30_000L),
 }
 
+/**
+ * When on, the next / previous buttons on Bluetooth (and wired) headphones, speakers and car
+ * stereos fast forward / rewind within the episode instead of skipping it.
+ */
+val BluetoothSeekButtonsKey = booleanPreferencesKey("bluetoothSeekButtons")
+val BluetoothRewindSecondsKey = intPreferencesKey("bluetoothRewindSeconds")
+val BluetoothFastForwardSecondsKey = intPreferencesKey("bluetoothFastForwardSeconds")
+const val BLUETOOTH_SEEK_MIN_SECONDS = 5
+const val BLUETOOTH_SEEK_MAX_SECONDS = 45
+const val BLUETOOTH_SEEK_DEFAULT_SECONDS = 15
+
 val AudioQualityKey = stringPreferencesKey("audioQuality")
 
 enum class AudioQuality {
