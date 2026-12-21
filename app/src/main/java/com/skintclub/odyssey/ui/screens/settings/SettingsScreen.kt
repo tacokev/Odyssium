@@ -1,5 +1,39 @@
 package com.skintclub.odyssey.ui.screens.settings
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
+import com.skintclub.odyssey.club.ClubClient
+import com.skintclub.odyssey.constants.ClubMembershipExpiresKey
+import com.skintclub.odyssey.constants.ClubProfileNameKey
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import com.skintclub.odyssey.constants.ClubProfilePictureKey
+import com.skintclub.odyssey.utils.rememberPreference
+import kotlinx.coroutines.CancellationException
 import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
 import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
 import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
@@ -44,12 +78,8 @@ fun SettingsScreen(
     ) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)))
         Spacer(Modifier.height(LargeTopBarExtraHeight))
+        AccountTile(navController)
         PreferenceGroup {
-            PreferenceEntry(
-                title = { Text("Account") },
-                icon = { Icon(painterResource(R.drawable.person), null) },
-                onClick = { navController.navigate("settings/account") },
-            )
             PreferenceEntry(
                 title = { Text(stringResource(R.string.appearance)) },
                 icon = { Icon(painterResource(R.drawable.palette), null) },
@@ -108,4 +138,112 @@ fun SettingsScreen(
             }
         },
     )
+}
+
+/**
+ * The top of Settings: who's using the app, with the everyday account actions right there.
+ * The picture switches profile (or logs in), the button beside the name logs in or out, and
+ * Account settings opens everything else.
+ */
+@Composable
+private fun AccountTile(navController: NavController) {
+    val context = LocalContext.current
+    val clubClient = remember { ClubClient(context) }
+    val isLoggedIn by clubClient.isLoggedInFlow().collectAsState(initial = false)
+    val profileName by rememberPreference(ClubProfileNameKey, defaultValue = "")
+    val profilePicture by rememberPreference(ClubProfilePictureKey, defaultValue = "")
+    val membershipExpires by rememberPreference(ClubMembershipExpiresKey, defaultValue = "")
+
+    // Picks up a profile's name and picture if they weren't kept, or changed on the website.
+    LaunchedEffect(isLoggedIn) {
+        if (!isLoggedIn) return@LaunchedEffect
+        try {
+            clubClient.refreshSelectedProfile()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .clickable(onClickLabel = if (isLoggedIn) "Switch profile" else "Log in") {
+                        navController.navigate(if (isLoggedIn) "odyssey_profile_select" else "odyssey_login")
+                    },
+            ) {
+                if (isLoggedIn && profilePicture.isNotBlank()) {
+                    AsyncImage(
+                        model = profilePicture,
+                        contentDescription = "Switch profile",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        painterResource(R.drawable.person),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        !isLoggedIn -> "Not logged in"
+                        profileName.isNotBlank() -> profileName
+                        else -> "Choose a profile"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (isLoggedIn) membershipLabel(membershipExpires) else "Log in to the Adventures in Odyssey Club",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            FilledTonalIconButton(
+                onClick = { navController.navigate(if (isLoggedIn) "odyssey_logout" else "odyssey_login") },
+            ) {
+                Icon(
+                    painterResource(if (isLoggedIn) R.drawable.logout else R.drawable.login),
+                    contentDescription = if (isLoggedIn) "Log out" else "Log in",
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        FilledTonalButton(
+            onClick = { navController.navigate("settings/account") },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(painterResource(R.drawable.settings), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Account settings")
+        }
+    }
+}
+
+/** "Expires Mar 4, 2027" (or "Membership expired ..."), from the club's cached YYYY-MM-DD date. */
+private fun membershipLabel(isoDate: String): String {
+    val date = runCatching { LocalDate.parse(isoDate.take(10)) }.getOrNull() ?: return "Club member"
+    val formatted = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    return if (date.isBefore(LocalDate.now())) "Membership expired $formatted" else "Expires $formatted"
 }
