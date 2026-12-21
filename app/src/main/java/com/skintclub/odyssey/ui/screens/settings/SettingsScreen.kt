@@ -66,6 +66,11 @@ fun SettingsScreen(
                 onClick = { navController.navigate("settings/randomizer") },
             )
             PreferenceEntry(
+                title = { Text("Notifications") },
+                icon = { Icon(painterResource(R.drawable.notification), null) },
+                onClick = { navController.navigate("settings/notifications") },
+            )
+            PreferenceEntry(
                 title = { Text(stringResource(R.string.discord_integration)) },
                 icon = { Icon(painterResource(R.drawable.discord), null) },
                 onClick = { navController.navigate("settings/discord") },

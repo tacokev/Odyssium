@@ -109,6 +109,7 @@ import coil.request.ImageRequest
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubLink
 import com.skintclub.odyssey.club.parseClubLink
+import com.skintclub.odyssey.notifications.NewContentNotifier
 import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
 import com.skintclub.odyssey.club.containsSecretShareCode
 import com.skintclub.odyssey.constants.*
@@ -338,6 +339,8 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
+        // The new content check (see NewContentNotifier); left alone if already scheduled.
+        lifecycleScope.launch { NewContentNotifier.schedule(this@MainActivity) }
 
         lifecycleScope.launch {
             dataStore.data
