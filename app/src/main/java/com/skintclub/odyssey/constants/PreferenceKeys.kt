@@ -340,6 +340,10 @@ enum class SearchSource {
 }
 
 val ClubAccessTokenKey = stringPreferencesKey("odysseyAccessToken")
+
+/** Episodes liked while logged out, kept on the device since there's no club account to save
+ * them to. Shown as liked only while logged out. */
+val LoggedOutLikesKey = stringSetPreferencesKey("loggedOutLikes")
 val ClubRefreshTokenKey = stringPreferencesKey("odysseyRefreshToken")
 val ClubViewerIdKey = stringPreferencesKey("odysseyViewerId")
 val ClubPinKey = stringPreferencesKey("odysseyPin")

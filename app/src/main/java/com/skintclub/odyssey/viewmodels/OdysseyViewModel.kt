@@ -41,6 +41,7 @@ import com.skintclub.odyssey.club.tryLoginSilently
 import com.skintclub.odyssey.constants.AutoLoginKey
 import com.skintclub.odyssey.constants.AlternateHomeKey
 import com.skintclub.odyssey.constants.ClubViewerIdKey
+import com.skintclub.odyssey.constants.LoggedOutLikesKey
 import com.skintclub.odyssey.constants.ExcludeBonusEpisodesKey
 import com.skintclub.odyssey.constants.ExcludeSubsequentPartsKey
 import com.skintclub.odyssey.constants.OdysseySortReversedKey
@@ -72,6 +73,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -135,7 +138,9 @@ class OdysseyViewModel @Inject constructor(
             grouping.type == "Playlist" &&
                 (grouping.id in clubCopies || (viewerId != null && !grouping.viewerId.isNullOrBlank() && grouping.viewerId != viewerId))
         }
-        val localShown = local.filter { viewerId == null || it.viewerId == null || it.viewerId == viewerId }
+        // Logged out (no profile), only the playlists made while logged out: they go to the
+        // profile picked at the next login (see LocalPlaylistStore.claimUnowned).
+        val localShown = local.filter { it.viewerId == null || it.viewerId == viewerId }
         if (localShown.isEmpty()) {
             clubShown
         } else {
@@ -286,6 +291,12 @@ class OdysseyViewModel @Inject constructor(
         // Whichever screen's request finds the login no longer works (the episode details
         // page, playback, a refresh...).
         viewModelScope.launch { ClubClient.loginLost.collect { onLoginLost() } }
+        // Logging out swaps the profile's own groupings for the public ones.
+        viewModelScope.launch {
+            clubClient.isLoggedInFlow().distinctUntilChanged().drop(1)
+                .filter { !it }
+                .collect { performRefresh(silent = true) }
+        }
         // The feed is only fetched while the alternate Home page is on; turning it on fetches
         // it right away, and every refresh after that does too.
         viewModelScope.launch {
@@ -415,6 +426,12 @@ class OdysseyViewModel @Inject constructor(
                 viewModelScope.launch { refreshComicSeries() }
                 viewModelScope.launch { refreshVideoShelves() }
                 if (alternateHome.first()) viewModelScope.launch { refreshHomeFeed() }
+            } else {
+                // Logged out: what the club shows anyone, so search and browsing still work
+                // (episodes play their promo - see odysseyEpisodeToMediaItem).
+                val fetchedGroupings = withLoggedOutLikes(clubClient.fetchPublicGroupings())
+                groupingsViewerId.value = null
+                applyGroupings(fetchedGroupings)
             }
         } catch (e: ClubAuthException) {
             // Handled by onLoginLost, which ClubClient.loginLost has already told.
@@ -636,11 +653,19 @@ class OdysseyViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            try {
-                if (liked) clubClient.addBookmark(contentId) else clubClient.removeBookmark(contentId)
-            } catch (e: Exception) {
-                e.printStackTrace()
-                return@launch
+            if (!clubClient.isLoggedIn()) {
+                // No account to save it to, so it's kept on the device (see LoggedOutLikesKey).
+                getApplication<Application>().dataStore.edit {
+                    val likes = it[LoggedOutLikesKey].orEmpty()
+                    it[LoggedOutLikesKey] = if (liked) likes + contentId else likes - contentId
+                }
+            } else {
+                try {
+                    if (liked) clubClient.addBookmark(contentId) else clubClient.removeBookmark(contentId)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    return@launch
+                }
             }
             val updatedGroupings = _groupings.value.map { grouping ->
                 if (grouping.contentList.none { it.id == contentId }) {
@@ -966,6 +991,20 @@ class OdysseyViewModel @Inject constructor(
         "Playlist" -> clubClient.playlistEpisodesFrom(groupings.value, grouping.id) +
             secretEpisodesInPlaylist(secretEpisodesState.value, grouping.id)
         else -> clubClient.groupingEpisodesFrom(_groupings.value, grouping)
+    }
+
+    /** [groupings] with the episodes liked while logged out (see [LoggedOutLikesKey]) marked as
+     * liked, as the club would mark a profile's own likes. */
+    private suspend fun withLoggedOutLikes(groupings: List<ClubGrouping>): List<ClubGrouping> {
+        val likes = getApplication<Application>().dataStore.data.first()[LoggedOutLikesKey].orEmpty()
+        if (likes.isEmpty()) return groupings
+        return groupings.map { grouping ->
+            if (grouping.contentList.none { it.id in likes }) {
+                grouping
+            } else {
+                grouping.copy(contentList = grouping.contentList.map { if (it.id in likes) it.copy(isBookmarked = true) else it })
+            }
+        }
     }
 
     private fun applyGroupings(newGroupings: List<ClubGrouping>) {

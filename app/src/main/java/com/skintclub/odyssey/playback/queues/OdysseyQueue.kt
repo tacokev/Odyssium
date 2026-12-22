@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC
 import com.skintclub.odyssey.constants.ClubAudioLoadMode
+import com.skintclub.odyssey.constants.ClubAccessTokenKey
 import com.skintclub.odyssey.constants.ClubAudioLoadModeKey
 import com.skintclub.odyssey.constants.ShowEpisodeNumberKey
 import com.skintclub.odyssey.constants.PlayerEpisodeCoverKey
@@ -149,6 +150,15 @@ const val EXTRA_EPISODE_ARTWORK = "odyssey_episode_artwork"
 fun chosenArtwork(albumArtwork: String?, episodeArtwork: String?, useEpisodeCover: Boolean): String? =
     if (useEpisodeCover) episodeArtwork ?: albumArtwork else albumArtwork
 
+/** Scheme for a placeholder URI that stands in for an episode's 30-second promo clip, which is
+ * what plays while logged out (other than the free radio episodes). Resolved without logging in
+ * through [com.skintclub.odyssey.club.AIOClient.fetchPromoDownloadUrl]. */
+const val ODYSSEY_PROMO_URI_SCHEME = "odyssey-promo"
+
+/** The player's cache key for [contentId]'s promo clip, kept apart from the episode's own so
+ * the clip is never played as the episode after logging in. */
+fun promoCacheKey(contentId: String) = "promo:$contentId"
+
 /** Set (to true) on the episode map of a free radio episode, which plays without logging in. */
 const val FREE_RADIO_EPISODE_KEY = "free_radio"
 
@@ -167,9 +177,14 @@ fun odysseyEpisodeToMediaItem(
     // A secret episode (see SecretEpisodes.kt) has no club content id to request, so it's
     // always streamed with the signed cookie, whatever the load mode.
     val isSecret = episode["secret"] == true
+    val isFreeRadio = episode[FREE_RADIO_EPISODE_KEY] == true
+    // Logged out, an episode plays its promo instead (a free radio episode plays in full).
+    val isPromo = !isFreeRadio && !isSecret && !contentId.isNullOrBlank() && context.dataStore[ClubAccessTokenKey] == null
     val url =
-        if (episode[FREE_RADIO_EPISODE_KEY] == true && !contentId.isNullOrBlank()) {
+        if (isFreeRadio && !contentId.isNullOrBlank()) {
             "$ODYSSEY_RADIO_URI_SCHEME://$contentId"
+        } else if (isPromo) {
+            "$ODYSSEY_PROMO_URI_SCHEME://$contentId"
         } else if (useContentRequest && !isSecret && !contentId.isNullOrBlank()) {
             "$ODYSSEY_CONTENT_URI_SCHEME://$contentId"
         } else {
@@ -177,6 +192,7 @@ fun odysseyEpisodeToMediaItem(
         }
 
     val metadata = odysseyEpisodeToMediaMetadata(context, episode)
+        .let { if (isPromo) it.copy(title = "${it.title} (Promo)") else it }
     // image_medium is the episode's own cover; image_large (thumbnailUrl) is its album's.
     val episodeArtwork = (episode["image_medium"] as? String)?.takeIf { it.isNotBlank() && it != metadata.thumbnailUrl }
     val artwork = chosenArtwork(metadata.thumbnailUrl, episodeArtwork, context.dataStore.get(PlayerEpisodeCoverKey, false))
@@ -184,7 +200,7 @@ fun odysseyEpisodeToMediaItem(
     return MediaItem.Builder()
         .setMediaId(metadata.id)
         .setUri(url)
-        .setCustomCacheKey(metadata.id)
+        .setCustomCacheKey(if (isPromo) promoCacheKey(metadata.id) else metadata.id)
         .setTag(metadata)
         .setMediaMetadata(
             androidx.media3.common.MediaMetadata.Builder()

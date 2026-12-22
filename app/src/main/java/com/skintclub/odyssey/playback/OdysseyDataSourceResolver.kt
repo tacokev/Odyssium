@@ -9,6 +9,8 @@ import androidx.media3.datasource.ResolvingDataSource
 import com.skintclub.odyssey.club.AIOClient
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.playback.queues.ODYSSEY_CONTENT_URI_SCHEME
+import com.skintclub.odyssey.playback.queues.ODYSSEY_PROMO_URI_SCHEME
+import com.skintclub.odyssey.playback.queues.promoCacheKey
 import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_URI_SCHEME
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -55,6 +57,15 @@ fun resolveOdysseyDataSpec(clubClient: ClubClient, dataSpec: DataSpec): DataSpec
             val contentId = uri.authority?.takeIf { it.isNotBlank() }
                 ?: throw IOException("No content id in $uri")
             dataSpec.withUri(runBlocking { AIOClient.fetchRadioDownloadUrl(contentId) }.toUri())
+        }
+        // An episode's promo clip, played while logged out.
+        uri.scheme == ODYSSEY_PROMO_URI_SCHEME -> {
+            val contentId = uri.authority?.takeIf { it.isNotBlank() }
+                ?: throw IOException("No content id in $uri")
+            // Only the player's own promo key: a download keyed as the episode would keep the
+            // clip as the episode itself.
+            if (dataSpec.key != promoCacheKey(contentId)) throw IOException("Log in to download $contentId")
+            dataSpec.withUri(runBlocking { AIOClient.fetchPromoDownloadUrl(contentId) }.toUri())
         }
         // Unlike the placeholder, a failure here falls back to the bare id, so a downloaded or
         // fully cached episode in a restored queue still plays from cache while offline.

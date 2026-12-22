@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Button
@@ -39,6 +40,8 @@ import com.skintclub.odyssey.LocalFreeRadio
 import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.FreeRadio
+import com.skintclub.odyssey.club.ODYSSEY_COMICS_ROUTE
+import com.skintclub.odyssey.club.ODYSSEY_VIDEOS_ROUTE
 import com.skintclub.odyssey.club.RadioEpisode
 import com.skintclub.odyssey.club.toEpisodeMap
 import com.skintclub.odyssey.constants.ClubMembershipCardDismissedKey
@@ -48,6 +51,7 @@ import com.skintclub.odyssey.playback.queues.odysseyEpisodeToMediaMetadata
 import com.skintclub.odyssey.ui.component.MediaMetadataListItem
 import com.skintclub.odyssey.utils.joinByBullet
 import com.skintclub.odyssey.utils.rememberPreference
+import com.skintclub.odyssey.viewmodels.HomeCategory
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.ceil
@@ -60,6 +64,7 @@ import kotlin.math.ceil
 @Composable
 fun FreeRadioHome(
     navController: NavController,
+    categories: List<HomeCategory>,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -152,6 +157,30 @@ fun FreeRadioHome(
                         playerConnection.playQueue(OdysseyQueue(context = context, episodes = episodes, startIndex = index))
                     },
             )
+        }
+
+        // The club's categories, from what it lists to anyone; their episodes play a promo.
+        // Comics and videos need a login to open, so they stay out.
+        val browsable = categories.filter { it.route != ODYSSEY_COMICS_ROUTE && it.route != ODYSSEY_VIDEOS_ROUTE }
+        if (browsable.isNotEmpty()) {
+            item(key = "browse_header") {
+                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp)) {
+                    Text("Browse the club", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = "Every episode's page, with a short preview to listen to.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            items(items = browsable, key = { "category_${it.route}" }) { category ->
+                CategoryTile(
+                    category = category,
+                    onClick = { navController.navigate(category.route) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
         }
 
         if (!membershipCardDismissed) {

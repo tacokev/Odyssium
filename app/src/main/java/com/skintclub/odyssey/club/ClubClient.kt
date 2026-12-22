@@ -858,6 +858,15 @@ class ClubClient(private val context: Context) {
         all
     }
 
+    /** Logged out: every grouping as the club lists them to anyone (see
+     * [AIOClient.fetchContentGroupings]), cached like [fetchAllGroupings]' so search, the
+     * category tiles and the album pages work without a login. */
+    suspend fun fetchPublicGroupings(): List<ClubGrouping> = withContext(Dispatchers.IO) {
+        val groupings = AIOClient.fetchContentGroupings()
+        setCachedContentGroupings(groupings, null)
+        groupings
+    }
+
     /** Fetches and caches every content grouping. Callers derive whatever view they need
      * (albums via [albumEpisodesFrom], playlists via [playlistsFrom]) from the result. */
     suspend fun fetchAllGroupings(): List<ClubGrouping> = withContext(Dispatchers.IO) {
@@ -1304,6 +1313,12 @@ class ClubClient(private val context: Context) {
         synchronized(contentDetailsCache) { contentDetailsCache[contentId] }
 
     private suspend fun fetchContentDetails(contentId: String): ClubContentDetails? {
+        if (!isLoggedIn()) {
+            // Logged out, the page anyone sees, whose download URL is only the promo clip: it's
+            // kept out of the caches, so it's never played as the episode after logging in.
+            val body = AIOClient.fetchPromoContentJson(contentId)
+            return gson.fromJson(body, ClubContentDetails::class.java)?.copy(rawJson = body)?.takeIf { it.id.isNotBlank() }
+        }
         val details = requestContentDetails(contentId) ?: return null
         synchronized(contentDetailsCache) { contentDetailsCache[contentId] = details }
         details.downloadUrl?.takeIf { it.isNotBlank() }?.let { url ->

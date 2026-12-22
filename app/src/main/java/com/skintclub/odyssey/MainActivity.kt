@@ -456,6 +456,16 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    // Going to another page from inside search (an episode's Details, say) closes
+                    // search, so the page isn't left hidden behind it.
+                    var searchEntryId by remember { mutableStateOf(navBackStackEntry?.id) }
+                    LaunchedEffect(navBackStackEntry?.id) {
+                        val entryId = navBackStackEntry?.id
+                        if (entryId != searchEntryId) {
+                            searchEntryId = entryId
+                            if (active) onActiveChange(false)
+                        }
+                    }
                     val searchBarFocusRequester = remember { FocusRequester() }
 
                     val shouldShowNavigationBar =
