@@ -7,7 +7,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,8 +61,9 @@ fun ExpressiveLargeTopAppBar(
         colors =
             TopAppBarDefaults.topAppBarColors(
                 // Black in pure-black mode (matching the status bar strip), else the page surface.
+                // The same once collapsed, so the bar doesn't shift tint as the page scrolls under it.
                 containerColor = topColor,
-                scrolledContainerColor = if (topColor == Color.Black) Color.Black else MaterialTheme.colorScheme.surfaceContainer,
+                scrolledContainerColor = topColor,
             ),
         scrollBehavior = scrollBehavior,
     )
