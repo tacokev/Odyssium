@@ -5,8 +5,10 @@ import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -25,8 +27,9 @@ data class RadioEpisode(
 
 /**
  * The club's API without logging in, like adventuresinodyssey-py's AIOClient: what the website
- * shows anyone, such as the episodes aired on the radio in the last few days, which are free to
- * listen to. Every request only needs the `x-experience-name` header.
+ * shows anyone, such as the episodes aired on the radio in the last few days (free to listen
+ * to), every album and other grouping, and each episode's page with its promo clip. Every
+ * request only needs the `x-experience-name` header.
  */
 object AIOClient {
     private const val API_BASE = "https://fotf.my.site.com/aio/services/apexrest/v1/"
@@ -42,6 +45,63 @@ object AIOClient {
     private class SearchResponse(val results: List<RadioEpisode>?)
 
     private class ContentResponse(@SerializedName("download_url") val downloadUrl: String?)
+
+    private class GroupingsPage(
+        val metadata: GroupingsPageMetadata?,
+        val contentGroupings: List<ClubGrouping>?,
+    )
+
+    private class GroupingsPageMetadata(val totalPageCount: Int?)
+
+    private val promoUrls = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /** Every content grouping (albums, series, collections...) as the club lists them to anyone,
+     * like adventuresinodyssey-py's `cache_content_groupings`. The same shape the logged-in
+     * request returns, without anything of a profile's own (its playlists, likes, progress). */
+    suspend fun fetchContentGroupings(): List<ClubGrouping> {
+        val all = mutableListOf<ClubGrouping>()
+        var page = 1
+        var totalPages = 1
+        while (page <= totalPages) {
+            val body = gson.toJson(
+                mapOf("community" to "Adventures in Odyssey", "pageNumber" to page, "pageSize" to 300),
+            )
+            val response = gson.fromJson(post(API_BASE + "contentgrouping/search", body), GroupingsPage::class.java)
+            all += response?.contentGroupings.orEmpty()
+            if (page == 1) totalPages = response?.metadata?.totalPageCount ?: 1
+            page++
+        }
+        return all
+    }
+
+    /** A content item's page as the website shows it to anyone (adventuresinodyssey-py's
+     * `fetch_content` with the "promo" page type): its details, plus a 30-second promo clip as
+     * the download URL instead of the episode itself. The raw JSON, for
+     * [ClubClient.getContentDetails] to read like its own. */
+    suspend fun fetchPromoContentJson(contentId: String): String {
+        val url = (API_BASE + "content/$contentId").toHttpUrl().newBuilder()
+            .addQueryParameter("tag", "true")
+            .addQueryParameter("series", "true")
+            .addQueryParameter("recommendations", "true")
+            .addQueryParameter("player", "true")
+            .addQueryParameter("parent", "true")
+            .build()
+        val json = get(url.toString())
+        gson.fromJson(json, ContentResponse::class.java)?.downloadUrl?.takeIf { it.isNotBlank() }?.let {
+            promoUrls[contentId] = it to System.currentTimeMillis()
+        }
+        return json
+    }
+
+    /** A freshly signed URL for the content [contentId]'s 30-second promo clip, which anyone
+     * can listen to. */
+    suspend fun fetchPromoDownloadUrl(contentId: String): String {
+        promoUrls[contentId]?.let { (url, fetchedAt) ->
+            if (System.currentTimeMillis() - fetchedAt < DOWNLOAD_URL_MAX_AGE_MS) return url
+        }
+        fetchPromoContentJson(contentId)
+        return promoUrls[contentId]?.first ?: throw IOException("$contentId has no promo to play")
+    }
 
     /** The [count] most recently aired radio episodes, newest first, as the website's radio
      * page lists them. These are the ones anyone can listen to. */
@@ -74,6 +134,18 @@ object AIOClient {
             ?: throw IOException("$contentId isn't free to listen to right now")
         downloadUrls[contentId] = downloadUrl to System.currentTimeMillis()
         return downloadUrl
+    }
+
+    private suspend fun post(url: String, json: String): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("x-experience-name", EXPERIENCE_NAME)
+            .post(json.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code} for $url")
+            response.body?.string() ?: throw IOException("Empty response for $url")
+        }
     }
 
     private suspend fun get(url: String): String = withContext(Dispatchers.IO) {

@@ -103,7 +103,10 @@ fun HomeScreen(
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh = { if (isLoggedIn == false) freeRadio.refresh() else viewModel.refresh() },
+        onRefresh = {
+            if (isLoggedIn == false) freeRadio.refresh()
+            viewModel.refresh()
+        },
         state = pullRefreshState,
         indicator = {
             PullToRefreshDefaults.LoadingIndicator(
@@ -122,6 +125,7 @@ fun HomeScreen(
         if (isLoggedIn == false) {
             FreeRadioHome(
                 navController = navController,
+                categories = categories,
                 contentPadding = LocalPlayerAwareWindowInsets.current
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
                     .asPaddingValues(),
