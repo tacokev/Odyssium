@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -39,13 +42,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +94,7 @@ import kotlinx.coroutines.CancellationException
  * wide, ~4200-4300px tall), the most common kind - so placeholders take up about the space
  * the comic will. */
 private const val COMIC_FALLBACK_ASPECT_RATIO = 700f / 4264f
+private const val MAX_COMIC_ZOOM = 4f
 
 private const val ELSEWHERE_PREFIX = "Elsewhere in Odyssey"
 
@@ -272,8 +288,8 @@ private sealed interface ComicImagesState {
     class Ready(val imageUrls: List<String>) : ComicImagesState
 }
 
-/** One comic's images, full width top to bottom. Ends with a button on to the next comic -
- * the rest of the series, then the start of the next series. */
+/** One comic's images, full width top to bottom, zoomable with two fingers. Ends with buttons
+ * to the previous and next comics - through the series, then on into the series either side. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OdysseyComicReaderScreen(
@@ -293,6 +309,11 @@ fun OdysseyComicReaderScreen(
             ?: allSeries.getOrNull(allSeries.indexOf(series) + 1)
                 ?.let { nextSeries -> nextSeries.comicArticles().firstOrNull()?.let { nextSeries to it } }
     }
+    val previous = remember(allSeries, series, comic) {
+        comics.getOrNull(comics.indexOf(comic) - 1)?.let { series to it }
+            ?: allSeries.getOrNull(allSeries.indexOf(series) - 1)
+                ?.let { previousSeries -> previousSeries.comicArticles().lastOrNull()?.let { previousSeries to it } }
+    }
     val scrollBehavior = appBarScrollBehavior()
     val listModifier = Modifier
         .fillMaxSize()
@@ -300,21 +321,27 @@ fun OdysseyComicReaderScreen(
     val contentPadding = LocalPlayerAwareWindowInsets.current
         .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom)
         .asPaddingValues()
-    val nextButton: LazyListScope.() -> Unit = {
-        next?.let { (nextSeries, nextComic) ->
-            item(key = "next") {
-                NextComicButton(comicTitle(nextComic)) {
-                    navController.navigate(comicRoute(nextSeries, nextComic)) {
-                        // Back from the next comic returns to the grid, not through every
-                        // comic read along the way.
-                        popUpTo(ODYSSEY_COMIC_ROUTE) { inclusive = true }
-                    }
-                }
+    val openComic: (ClubGrouping, ClubContent) -> Unit = { toSeries, toComic ->
+        navController.navigate(comicRoute(toSeries, toComic)) {
+            // Back from the next comic returns to the grid, not through every
+            // comic read along the way.
+            popUpTo(ODYSSEY_COMIC_ROUTE) { inclusive = true }
+        }
+    }
+    val navButtons: LazyListScope.() -> Unit = {
+        if (previous != null || next != null) {
+            item(key = "previous_next") {
+                ComicNavButtons(
+                    previousTitle = previous?.second?.let(::comicTitle),
+                    nextTitle = next?.second?.let(::comicTitle),
+                    onPrevious = { previous?.let { (s, c) -> openComic(s, c) } },
+                    onNext = { next?.let { (s, c) -> openComic(s, c) } },
+                )
             }
         }
     }
 
-    ComicImagesContent(clubClient, contentId, listModifier, contentPadding, nextButton)
+    ComicImagesContent(clubClient, contentId, listModifier, contentPadding, navButtons)
     // Warm the next comic's image list so the Next button opens straight to it.
     LaunchedEffect(next) {
         next?.let { (_, nextComic) ->
@@ -349,7 +376,7 @@ private fun ComicImagesContent(
     when (val current = state) {
         ComicImagesState.Loading -> CenteredLoading()
         ComicImagesState.Failed -> CenteredRetry("Couldn't load this comic") { attempt++ }
-        is ComicImagesState.Ready -> LazyColumn(contentPadding = contentPadding, modifier = modifier) {
+        is ComicImagesState.Ready -> PinchZoomBox(key = contentId) { LazyColumn(contentPadding = contentPadding, modifier = modifier) {
             if (current.imageUrls.isEmpty()) {
                 // A story's prose version: an Article in the series with no comic in it.
                 item(key = "empty") {
@@ -364,20 +391,106 @@ private fun ComicImagesContent(
                 ComicImage(url, contentDescription = null)
             }
             footer()
-        }
+        } }
     }
 }
 
+/** Two-finger pinch zooms [content] (1x to 4x) around the fingers, and two fingers pan it.
+ * Zoomed in, one finger also pans sideways while the list underneath still scrolls up and
+ * down. Zoom resets when [key] changes (another comic). */
 @Composable
-private fun NextComicButton(title: String, onClick: () -> Unit) {
+private fun PinchZoomBox(key: Any, content: @Composable () -> Unit) {
+    var scale by remember(key) { mutableFloatStateOf(1f) }
+    var offset by remember(key) { mutableStateOf(Offset.Zero) }
     Box(
-        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .pointerInput(key) {
+                fun clamp(value: Offset, scale: Float): Offset {
+                    val maxX = (scale - 1f) * size.width / 2f
+                    val maxY = (scale - 1f) * size.height / 2f
+                    return Offset(value.x.coerceIn(-maxX, maxX), value.y.coerceIn(-maxY, maxY))
+                }
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        // Initial pass, so a pinch is taken before the list sees it as a scroll.
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2) {
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val centroid = event.calculateCentroid(useCurrent = false)
+                            val newScale = (scale * zoom).coerceIn(1f, MAX_COMIC_ZOOM)
+                            val applied = newScale / scale
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            // Keeps the point between the fingers under them as the scale changes.
+                            val moved = offset * applied + (centroid - center) * (1f - applied) + pan
+                            scale = if (newScale < 1.02f) 1f else newScale
+                            offset = if (scale == 1f) Offset.Zero else clamp(moved, scale)
+                            event.changes.forEach { it.consume() }
+                        } else if (pressed == 1 && scale > 1f) {
+                            // Sideways only: the list keeps the up-and-down part as its scroll.
+                            val pan = event.calculatePan()
+                            offset = clamp(offset.copy(x = offset.x + pan.x), scale)
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+    ) {
+        content()
+    }
+}
+
+/** "Previous" or "Next" over the comic's title, which is often too long to show whole. */
+@Composable
+private fun ComicNavLabel(label: String, title: String, alignment: Alignment.Horizontal, modifier: Modifier) {
+    Column(horizontalAlignment = alignment, modifier = modifier) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Previous and next comic buttons side by side; either is left out when there's no comic
+ * that way. */
+@Composable
+private fun ComicNavButtons(
+    previousTitle: String?,
+    nextTitle: String?,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(24.dp),
+            .padding(horizontal = 16.dp, vertical = 24.dp),
     ) {
-        FilledTonalButton(onClick = onClick) {
-            Text("Next: $title", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (previousTitle != null) {
+            FilledTonalButton(onClick = onPrevious, modifier = Modifier.weight(1f, fill = nextTitle != null)) {
+                Icon(painterResource(R.drawable.arrow_back), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                ComicNavLabel("Previous", previousTitle, Alignment.Start, Modifier.weight(1f, fill = false))
+            }
+        }
+        if (nextTitle != null) {
+            FilledTonalButton(onClick = onNext, modifier = Modifier.weight(1f, fill = previousTitle != null)) {
+                ComicNavLabel("Next", nextTitle, Alignment.End, Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(8.dp))
+                Icon(painterResource(R.drawable.arrow_forward), contentDescription = null, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
