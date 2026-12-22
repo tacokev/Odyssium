@@ -41,6 +41,9 @@ data class LocalPlaylist(
     val viewerId: String? = null,
     /** Club profile (viewer) id -> the copy of this playlist on the club for that profile. */
     val clubLinks: Map<String, ClubPlaylistLink> = emptyMap(),
+    /** A cover picked for it, such as one from an imported playlist file. Null shows the first
+     * episode's cover instead. */
+    val imageUrl: String? = null,
 ) {
     /** What a club copy is checked against, to tell whether it's behind. */
     val syncKey: String get() = name + "\n" + contentIds.joinToString(",")
@@ -62,7 +65,7 @@ fun LocalPlaylist.toGrouping(contentById: Map<String, ClubContent>): ClubGroupin
         type = "Playlist",
         name = name,
         viewerId = LOCAL_PLAYLIST_VIEWER_ID,
-        imageUrl = content.firstNotNullOfOrNull { it.thumbnailMedium?.takeIf(String::isNotBlank) },
+        imageUrl = imageUrl ?: content.firstNotNullOfOrNull { it.thumbnailMedium?.takeIf(String::isNotBlank) },
         isEditable = true,
         contentList = content,
     )
@@ -81,6 +84,7 @@ class LocalPlaylistStore(private val context: Context) {
         @SerializedName("contentIds") val contentIds: List<String>?,
         @SerializedName("viewerId") val viewerId: String?,
         @SerializedName("clubLinks") val clubLinks: Map<String, PersistedLink>?,
+        @SerializedName("imageUrl") val imageUrl: String?,
     )
 
     private class PersistedLink(
@@ -101,6 +105,7 @@ class LocalPlaylistStore(private val context: Context) {
                         playlist.contentIds,
                         playlist.viewerId,
                         playlist.clubLinks.mapValues { (_, link) -> PersistedLink(link.clubId, link.syncKey) },
+                        playlist.imageUrl,
                     )
                 },
             )
@@ -111,6 +116,14 @@ class LocalPlaylistStore(private val context: Context) {
     suspend fun create(name: String, viewerId: String?): String {
         val id = LOCAL_PLAYLIST_ID_PREFIX + UUID.randomUUID()
         update { it + LocalPlaylist(id, name, viewerId = viewerId) }
+        return id
+    }
+
+    /** Creates a playlist named [name] holding [contentIds], with the cover [imageUrl] if it
+     * has one, for the profile [viewerId], and returns its id. */
+    suspend fun create(name: String, viewerId: String?, contentIds: List<String>, imageUrl: String?): String {
+        val id = LOCAL_PLAYLIST_ID_PREFIX + UUID.randomUUID()
+        update { it + LocalPlaylist(id, name, contentIds.distinct(), viewerId, imageUrl = imageUrl?.takeIf(String::isNotBlank)) }
         return id
     }
 
@@ -151,7 +164,7 @@ class LocalPlaylistStore(private val context: Context) {
                 val clubId = link?.clubId ?: return@mapNotNull null
                 viewerId to ClubPlaylistLink(clubId, link.syncKey.orEmpty())
             }.toMap()
-            LocalPlaylist(id, playlist.name.orEmpty(), playlist.contentIds.orEmpty(), playlist.viewerId, links)
+            LocalPlaylist(id, playlist.name.orEmpty(), playlist.contentIds.orEmpty(), playlist.viewerId, links, playlist.imageUrl)
         }
     }
 }

@@ -68,7 +68,7 @@ class PlaylistClubSync(
         val link = playlist.clubLinks[viewerId]
         if (link?.syncKey == playlist.syncKey) return PlaylistSyncResult.UpToDate
 
-        val cover = playlist.contentIds.firstNotNullOfOrNull { id ->
+        val cover = playlist.imageUrl ?: playlist.contentIds.firstNotNullOfOrNull { id ->
             contentById[id]?.thumbnailMedium?.takeIf { it.isNotBlank() }
         }
         val clubId = link?.clubId?.takeIf { replace(it, playlist, cover) }

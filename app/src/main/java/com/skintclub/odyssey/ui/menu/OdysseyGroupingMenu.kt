@@ -51,12 +51,24 @@ fun OdysseyGroupingMenu(
     val downloadUtil = LocalDownloadUtil.current
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
     val isUserPlaylist = !grouping.viewerId.isNullOrBlank()
     val syncPlaylistsToClub by viewModel.syncPlaylistsToClub.collectAsState()
     val downloads by downloadUtil.downloads.collectAsState()
     val allDownloaded = remember(episodes, downloads) {
         episodes.isNotEmpty() &&
             episodes.all { episode -> (episode["id"] as? String)?.let { downloads[it]?.state == Download.STATE_COMPLETED } == true }
+    }
+
+    if (showExport) {
+        ExportPlaylistDialog(
+            viewModel = viewModel,
+            playlistId = grouping.id,
+            onDismiss = {
+                showExport = false
+                onDismiss()
+            },
+        )
     }
 
     if (showPlaylistPicker) {
@@ -152,6 +164,12 @@ fun OdysseyGroupingMenu(
             ) {
                 onDismiss()
                 navController.navigate("odyssey_playlist_edit/${Uri.encode(grouping.id)}")
+            }
+            GridMenuItem(
+                icon = R.drawable.file_save,
+                title = R.string.export_playlist,
+            ) {
+                showExport = true
             }
             GridMenuItem(
                 icon = R.drawable.delete,

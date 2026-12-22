@@ -149,6 +149,8 @@ fun TextFieldDialog(
     isInputValid: (String) -> Boolean = { it.isNotEmpty() },
     onDone: (String) -> Unit,
     onDismiss: () -> Unit,
+    /** Shown under the text field, such as other ways to do the same thing. */
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val (textFieldValue, onTextFieldValueChange) =
         remember {
@@ -207,5 +209,6 @@ fun TextFieldDialog(
                     .weight(weight = 1f, fill = false)
                     .focusRequester(focusRequester),
         )
+        extraContent?.invoke(this)
     }
 }

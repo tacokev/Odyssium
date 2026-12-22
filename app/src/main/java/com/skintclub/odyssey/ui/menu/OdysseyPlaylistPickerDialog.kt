@@ -1,12 +1,18 @@
 package com.skintclub.odyssey.ui.menu
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -93,11 +99,14 @@ fun OdysseyPlaylistPickerDialog(
     }
 }
 
-/** Asks for a new playlist's name. */
+/** Asks for a new playlist's name. With [onImportFile] and [onImportList] (the library's
+ * "New playlist") it also offers to import one instead. */
 @Composable
 fun CreatePlaylistDialog(
     onDismiss: () -> Unit,
     onCreate: (name: String) -> Unit,
+    onImportFile: (() -> Unit)? = null,
+    onImportList: (() -> Unit)? = null,
 ) {
     TextFieldDialog(
         icon = { Icon(painter = painterResource(R.drawable.add), contentDescription = null) },
@@ -106,5 +115,31 @@ fun CreatePlaylistDialog(
         isInputValid = { it.isNotBlank() },
         onDone = { onCreate(it.trim()) },
         onDismiss = onDismiss,
+        extraContent = if (onImportFile == null && onImportList == null) {
+            null
+        } else {
+            {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                ) {
+                    if (onImportFile != null) ImportButton(R.drawable.file_open, "Import file", onImportFile, Modifier.weight(1f))
+                    if (onImportList != null) ImportButton(R.drawable.content_paste, "Import list", onImportList, Modifier.weight(1f))
+                }
+            }
+        },
     )
+}
+
+@Composable
+private fun ImportButton(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier) {
+    OutlinedButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = modifier,
+    ) {
+        Icon(painter = painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, maxLines = 1)
+    }
 }
