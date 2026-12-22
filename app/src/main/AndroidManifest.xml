@@ -117,6 +117,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Checks whether posted comments have been approved (see CommentReviewNotifier). -->
+        <service
+            android:name=".notifications.CommentReviewJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.FileProvider"

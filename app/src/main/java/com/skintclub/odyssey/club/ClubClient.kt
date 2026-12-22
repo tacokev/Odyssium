@@ -1093,6 +1093,29 @@ class ClubClient(private val context: Context) {
         all.distinctBy { it.id }
     }
 
+    /** One comment by its id, as the club's raw JSON: `comment/search` with an `id`, like
+     * adventuresinodyssey-py's `fetch_comment`. */
+    suspend fun fetchComment(commentId: String, relatedToId: String? = null): String = withContext(Dispatchers.IO) {
+        val vid = getViewerId()
+        val p = getPin()
+        val payload = buildMap<String, Any> {
+            put("id", commentId)
+            if (relatedToId != null) put("relatedToId", relatedToId)
+        }
+        val requestBody = gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = authorizedCall("fetchComment") { token ->
+            Request.Builder()
+                .url(apiBase + "apexrest/v1/comment/search")
+                .header("Authorization", "Bearer $token")
+                .header("x-experience-name", experienceName)
+                .header("x-viewer-id", vid ?: "")
+                .header("x-pin", p)
+                .post(requestBody)
+                .build()
+        }
+        response.use { it.body?.string() } ?: throw IOException("fetchComment: empty response")
+    }
+
     /** The club's home page banners, as the web app's home page shows them. */
     suspend fun fetchBanners(): List<ClubBanner> = withContext(Dispatchers.IO) {
         val vid = getViewerId()

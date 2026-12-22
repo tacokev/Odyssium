@@ -687,3 +687,7 @@ val NewContentSeenIdsKey = stringSetPreferencesKey("newContentSeenIds")
 
 /** When the last check ran, and whether it worked. */
 val NewContentLastCheckKey = longPreferencesKey("newContentLastCheck")
+
+/** Settings > Notifications: notify when the club approves or turns down a posted comment
+ * (see CommentReviewNotifier). */
+val CommentReviewNotifyKey = booleanPreferencesKey("commentReviewNotify")

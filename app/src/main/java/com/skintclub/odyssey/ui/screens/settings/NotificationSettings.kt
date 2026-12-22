@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.constants.CommentReviewNotifyKey
 import com.skintclub.odyssey.constants.NewContentCheckHoursKey
 import com.skintclub.odyssey.constants.NewContentLastCheckKey
 import com.skintclub.odyssey.constants.NewContentNotificationsKey
@@ -78,6 +79,7 @@ fun NotificationSettings(
     var podcasts by rememberPreference(NotifyNewPodcastsKey, defaultValue = true)
     var hours by rememberPreference(NewContentCheckHoursKey, defaultValue = DEFAULT_NEW_CONTENT_CHECK_HOURS)
     val lastCheck by rememberPreference(NewContentLastCheckKey, defaultValue = 0L)
+    var commentReviews by rememberPreference(CommentReviewNotifyKey, defaultValue = true)
     var checking by remember { mutableStateOf(false) }
     var checkResult by remember { mutableStateOf<NewContentCheckResult?>(null) }
 
@@ -202,6 +204,20 @@ fun NotificationSettings(
                     }
                 },
                 isEnabled = enabled,
+            )
+        }
+
+        PreferenceGroupTitle(title = "Comments")
+        PreferenceGroup {
+            SwitchPreference(
+                title = { Text("Comment approvals") },
+                description = "When the club approves or turns down a comment you posted",
+                icon = { Icon(painterResource(R.drawable.notification), null) },
+                checked = commentReviews,
+                onCheckedChange = {
+                    commentReviews = it
+                    if (it && !allowed) askToAllow()
+                },
             )
         }
     }
