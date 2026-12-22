@@ -68,6 +68,7 @@ import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ODYSSEY_COMICS_ROUTE
+import com.skintclub.odyssey.club.ODYSSEY_COMMENT_BOARD_ROUTE
 import com.skintclub.odyssey.club.ODYSSEY_VIDEOS_ROUTE
 import com.skintclub.odyssey.constants.AlternateHomeKey
 import com.skintclub.odyssey.constants.ThumbnailCornerRadius
@@ -213,6 +214,7 @@ private val CategoryBackgrounds = mapOf(
     "odyssey_podcasts" to R.drawable.hero_radio,
     ODYSSEY_COMICS_ROUTE to R.drawable.hero_themes,
     ODYSSEY_VIDEOS_ROUTE to R.drawable.hero_badges,
+    ODYSSEY_COMMENT_BOARD_ROUTE to R.drawable.hero_articles,
 )
 
 private const val COLLAGE_ROWS = 2

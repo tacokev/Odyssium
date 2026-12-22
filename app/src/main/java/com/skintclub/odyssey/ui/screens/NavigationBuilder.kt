@@ -29,6 +29,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.skintclub.odyssey.club.ODYSSEY_COMICS_ROUTE
+import com.skintclub.odyssey.club.ODYSSEY_COMMENT_BOARD_ROUTE
 import com.skintclub.odyssey.club.ODYSSEY_COMIC_ROUTE
 import com.skintclub.odyssey.club.ODYSSEY_COMIC_SERIES_ROUTE
 import com.skintclub.odyssey.club.ODYSSEY_VIDEOS_ROUTE
@@ -85,6 +86,9 @@ fun NavGraphBuilder.navigationBuilder(
     }
     screen("odyssey_podcasts") {
         OdysseyPodcastsScreen(navController, odysseyViewModel)
+    }
+    screen(ODYSSEY_COMMENT_BOARD_ROUTE) {
+        CommentBoardScreen(navController, odysseyViewModel)
     }
     screen(ODYSSEY_COMICS_ROUTE) {
         OdysseyComicsScreen(navController, odysseyViewModel)

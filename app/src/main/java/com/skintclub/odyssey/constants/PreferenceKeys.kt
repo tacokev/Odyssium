@@ -662,6 +662,9 @@ val CountryCodeToName =
 
 /** Metrolist's sleep timer defaults: the length it opens on, and its two options. */
 val SleepTimerDefaultMinutesKey = intPreferencesKey("sleepTimerDefaultMinutes")
+/** Comment board: show every comment's replies, rather than a "View replies" button. */
+val CommentsExpandRepliesKey = booleanPreferencesKey("commentsExpandReplies")
+
 val SleepTimerDefaultFinishCurrentKey = booleanPreferencesKey("sleepTimerDefaultFinishCurrent")
 val SleepTimerDefaultFadeOutKey = booleanPreferencesKey("sleepTimerDefaultFadeOut")
 

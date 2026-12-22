@@ -1093,8 +1093,60 @@ class ClubClient(private val context: Context) {
         all.distinctBy { it.id }
     }
 
-    /** One comment by its id, as the club's raw JSON: `comment/search` with an `id`, like
-     * adventuresinodyssey-py's `fetch_comment`. */
+    /** A page of comments, newest first, as the raw JSON for [parseCommentsPage]: those on
+     * [relatedToId] (a page, or a comment for its replies) with their replies, or with null the
+     * latest from the whole club. A POST to `comment/search`, like adventuresinodyssey-py's
+     * `fetch_comments`. */
+    suspend fun fetchComments(relatedToId: String?, pageNumber: Int, pageSize: Int = 20): String = withContext(Dispatchers.IO) {
+        val vid = getViewerId()
+        val p = getPin()
+        val payload = buildMap<String, Any> {
+            put("pageNumber", pageNumber)
+            put("pageSize", pageSize)
+            put("orderBy", "CreatedDate DESC")
+            if (relatedToId != null) put("relatedToId", relatedToId)
+        }
+        val requestBody = gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = authorizedCall("fetchComments") { token ->
+            Request.Builder()
+                .url(apiBase + "apexrest/v1/comment/search")
+                .header("Authorization", "Bearer $token")
+                .header("x-experience-name", experienceName)
+                .header("x-viewer-id", vid ?: "")
+                .header("x-pin", p)
+                .post(requestBody)
+                .build()
+        }
+        response.use { it.body?.string() } ?: throw IOException("fetchComments: empty response")
+    }
+
+    /** Posts [message] as the current profile: a comment on the page [relatedToId], or a reply
+     * when it's a comment's id. Returns the club's raw JSON response. Like
+     * adventuresinodyssey-py's `post_comment` / `post_reply`, which send the same thing. */
+    suspend fun postComment(relatedToId: String, message: String): String = withContext(Dispatchers.IO) {
+        val vid = getViewerId() ?: throw IOException("postComment: no profile selected")
+        val p = getPin()
+        val payload = mapOf("comment" to mapOf("relatedToId" to relatedToId, "viewerProfileId" to vid, "message" to message))
+        val requestBody = gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = authorizedCall("postComment") { token ->
+            Request.Builder()
+                .url(apiBase + "apexrest/v1/comment")
+                .header("Authorization", "Bearer $token")
+                .header("x-experience-name", experienceName)
+                .header("x-viewer-id", vid)
+                .header("x-pin", p)
+                .post(requestBody)
+                .build()
+        }
+        response.use { r ->
+            val body = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw IOException("postComment: HTTP ${r.code} $body")
+            body
+        }
+    }
+
+    /** One comment by its id, as the raw JSON for [parseCommentsPage]: `comment/search` with
+     * an `id`, like adventuresinodyssey-py's `fetch_comment`. */
     suspend fun fetchComment(commentId: String, relatedToId: String? = null): String = withContext(Dispatchers.IO) {
         val vid = getViewerId()
         val p = getPin()
