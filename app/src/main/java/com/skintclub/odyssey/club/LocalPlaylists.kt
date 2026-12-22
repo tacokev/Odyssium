@@ -55,6 +55,34 @@ data class ClubPlaylistLink(
     val syncKey: String,
 )
 
+/** Every piece of content in [groupings], by id. */
+fun contentByIdOf(groupings: List<ClubGrouping>): Map<String, ClubContent> {
+    val contentById = HashMap<String, ClubContent>()
+    groupings.forEach { grouping -> grouping.contentList.forEach { contentById.putIfAbsent(it.id, it) } }
+    return contentById
+}
+
+/**
+ * The club's groupings plus the [local] playlists as "Playlist" groupings of their own, as
+ * profile [viewerId] sees them: a playlist someone made (on the club, with its viewer_id, or in
+ * the app) only shows for the profile it belongs to, and a local playlist's copy on the club
+ * (see [PlaylistClubSync]) is left out, since the local playlist itself already shows.
+ * Shared by the app's screens and Android Auto, so both list the same playlists.
+ */
+fun withLocalPlaylists(club: List<ClubGrouping>, local: List<LocalPlaylist>, viewerId: String?): List<ClubGrouping> {
+    val clubCopies = local.flatMap { playlist -> playlist.clubLinks.values.map { it.clubId } }.toSet()
+    val clubShown = club.filterNot { grouping ->
+        grouping.type == "Playlist" &&
+            (grouping.id in clubCopies || (viewerId != null && !grouping.viewerId.isNullOrBlank() && grouping.viewerId != viewerId))
+    }
+    // Logged out (no profile), only the playlists made while logged out: they go to the
+    // profile picked at the next login (see LocalPlaylistStore.claimUnowned).
+    val localShown = local.filter { it.viewerId == null || it.viewerId == viewerId }
+    if (localShown.isEmpty()) return clubShown
+    val contentById = contentByIdOf(club)
+    return clubShown + localShown.map { it.toGrouping(contentById) }
+}
+
 /** [playlist] as a user "Playlist" grouping, its content resolved from [contentById] (the
  * club's cached content). Content no longer in the cache is left out rather than dropped from
  * the playlist, so it comes back if the club lists it again. */
