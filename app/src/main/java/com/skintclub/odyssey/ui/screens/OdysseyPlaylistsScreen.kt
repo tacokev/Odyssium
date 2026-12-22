@@ -43,6 +43,8 @@ import com.skintclub.odyssey.constants.LibraryGroupingsKey
 import com.skintclub.odyssey.constants.ShowClubPlaylistsKey
 import com.skintclub.odyssey.ui.utils.coverArtKey
 import com.skintclub.odyssey.ui.menu.CreatePlaylistDialog
+import com.skintclub.odyssey.ui.menu.ImportPlaylistListDialog
+import com.skintclub.odyssey.ui.menu.rememberPlaylistFileImporter
 import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
 import com.skintclub.odyssey.utils.rememberPreference
@@ -70,6 +72,16 @@ fun OdysseyPlaylistsScreen(
         playlists.filter { it.isUserCreated && (showClubPlaylists || it.isLocal) }
     }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showImportList by remember { mutableStateOf(false) }
+    val importFile = rememberPlaylistFileImporter(navController, viewModel)
+
+    if (showImportList) {
+        ImportPlaylistListDialog(
+            navController = navController,
+            viewModel = viewModel,
+            onDismiss = { showImportList = false },
+        )
+    }
 
     if (showCreateDialog) {
         CreatePlaylistDialog(
@@ -77,6 +89,14 @@ fun OdysseyPlaylistsScreen(
             onCreate = { name ->
                 viewModel.createPlaylist(name)
                 showCreateDialog = false
+            },
+            onImportFile = {
+                showCreateDialog = false
+                importFile()
+            },
+            onImportList = {
+                showCreateDialog = false
+                showImportList = true
             },
         )
     }

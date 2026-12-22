@@ -441,4 +441,5 @@
         <item quantity="one">1 second</item>
         <item quantity="other">%d seconds</item>
     </plurals>
+    <string name="export_playlist">Export</string>
 </resources>

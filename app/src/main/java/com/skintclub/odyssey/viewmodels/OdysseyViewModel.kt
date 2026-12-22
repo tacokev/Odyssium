@@ -15,7 +15,9 @@ import com.skintclub.odyssey.club.ClubLink
 import com.skintclub.odyssey.club.ComicSeriesSnapshot
 import com.skintclub.odyssey.club.LocalPlaylistStore
 import com.skintclub.odyssey.club.PlaylistClubSync
+import com.skintclub.odyssey.club.PlaylistImportResult
 import com.skintclub.odyssey.club.PlaylistSyncResult
+import com.skintclub.odyssey.club.TransferPlaylist
 import com.skintclub.odyssey.club.SecretEpisode
 import com.skintclub.odyssey.club.SecretEpisodesState
 import com.skintclub.odyssey.club.SecretEpisodesStore
@@ -700,6 +702,42 @@ class OdysseyViewModel @Inject constructor(
             val playlistId = localPlaylistStore.create(name, selectedViewerId.value)
             if (ids.isNotEmpty()) addEpisodesToPlaylist(playlistId, ids)
         }
+    }
+
+    /** Library > New playlist > Import: makes a playlist in the app for each of [playlists]
+     * (read by [PlaylistTransfer]), then reports how it went. Episodes the club doesn't list
+     * are kept, as they are in any playlist, but counted in the result. */
+    fun importPlaylists(playlists: List<TransferPlaylist>, onResult: (PlaylistImportResult) -> Unit) {
+        viewModelScope.launch {
+            val known = contentById()
+            val ids = playlists.map { playlist ->
+                localPlaylistStore.create(playlist.name, selectedViewerId.value, playlist.contentIds, playlist.imageUrl)
+            }
+            onResult(
+                PlaylistImportResult(
+                    playlistIds = ids,
+                    names = playlists.map { it.name },
+                    episodeCount = playlists.sumOf { it.contentIds.size },
+                    unknownCount = playlists.sumOf { playlist -> playlist.contentIds.count { it !in known } },
+                ),
+            )
+        }
+    }
+
+    /** The playlist [playlistId] to export with [PlaylistTransfer]: its name, cover (one picked
+     * for it, or the club's) and episodes. Secret episodes stay out, since the club doesn't
+     * know them. Null if it isn't a playlist. */
+    fun playlistForExport(playlistId: String): TransferPlaylist? {
+        val local = localPlaylists.value.firstOrNull { it.id == playlistId }
+        if (local != null) {
+            return TransferPlaylist(local.name, local.imageUrl, local.contentIds.filterNot(::isSecretEpisodeId))
+        }
+        val grouping = _groupings.value.firstOrNull { it.id == playlistId && it.type == "Playlist" } ?: return null
+        return TransferPlaylist(
+            grouping.name,
+            grouping.imageUrl?.takeIf(String::isNotBlank),
+            grouping.contentList.map { it.id }.filterNot(::isSecretEpisodeId),
+        )
     }
 
     /** A playlist's "Sync to club": copies the local playlist [playlistId] to the club once
