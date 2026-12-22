@@ -364,6 +364,14 @@
     <string name="stop_music_on_task_clear">Stop music on task clear</string>
     <string name="seek_buttons">Seek buttons</string>
     <string name="seek_off">Off</string>
+    <string name="bluetooth_seek_buttons">Bluetooth buttons seek</string>
+    <string name="bluetooth_seek_buttons_desc">Next and previous on headphones, speakers, car stereos and smartwatches fast forward and rewind instead of skipping the episode</string>
+    <string name="bluetooth_rewind">Rewind</string>
+    <string name="bluetooth_fast_forward">Fast forward</string>
+    <plurals name="n_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
     <string name="seek_ten">10s back / 10s forward</string>
     <string name="seek_thirty">30s back / 30s forward</string>
     <string name="seek_back_ten_forward_thirty">10s back / 30s forward</string>

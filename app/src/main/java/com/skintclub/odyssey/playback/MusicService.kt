@@ -50,11 +50,14 @@ import androidx.media3.session.SessionToken
 import com.skintclub.odyssey.MainActivity
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
+import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.*
 import android.net.Uri
 import com.skintclub.odyssey.playback.queues.chosenArtwork
 import com.skintclub.odyssey.playback.queues.EXTRA_EPISODE_ARTWORK
 import com.skintclub.odyssey.playback.queues.EXTRA_ALBUM_ARTWORK
+import com.skintclub.odyssey.constants.MediaSessionConstants.CommandSeekBack
+import com.skintclub.odyssey.constants.MediaSessionConstants.CommandSeekForward
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandToggleLike
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandToggleRepeatMode
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandToggleShuffle
@@ -221,7 +224,11 @@ class MusicService :
         }
         mediaSession =
             MediaLibrarySession
-                .Builder(this, player, mediaLibrarySessionCallback)
+                .Builder(
+                    this,
+                    HeadsetSeekButtons.wrap(this, player) { if (::mediaSession.isInitialized) mediaSession else null },
+                    mediaLibrarySessionCallback,
+                )
                 .setSessionActivity(
                     PendingIntent.getActivity(
                         this,
@@ -262,6 +269,14 @@ class MusicService :
             .map { it[PlayerEpisodeCoverKey] ?: false }
             .distinctUntilChanged()
             .collect(scope) { applyEpisodeCoverArtwork(it) }
+
+        dataStore.data
+            .map { it[BluetoothSeekButtonsKey] ?: false }
+            .distinctUntilChanged()
+            .collect(scope) {
+                mediaLibrarySessionCallback.refreshNotificationCommands(mediaSession)
+                updateNotification()
+            }
 
         dataStore.data
             .map { it[SkipSilenceKey] ?: false }
@@ -344,8 +359,29 @@ class MusicService :
     }
 
     private fun updateNotification() {
+        // With "Bluetooth buttons seek" on, the lock screen has no skip buttons (see
+        // HeadsetSeekButtons.notificationPlayerCommands), so rewind / fast forward lead instead.
+        val seekButtons =
+            if (HeadsetSeekButtons.enabled(this)) {
+                listOf(
+                    CommandButton
+                        .Builder()
+                        .setDisplayName(getString(R.string.bluetooth_rewind))
+                        .setIconResId(R.drawable.replay)
+                        .setSessionCommand(CommandSeekBack)
+                        .build(),
+                    CommandButton
+                        .Builder()
+                        .setDisplayName(getString(R.string.bluetooth_fast_forward))
+                        .setIconResId(R.drawable.fast_forward)
+                        .setSessionCommand(CommandSeekForward)
+                        .build(),
+                )
+            } else {
+                emptyList()
+            }
         mediaSession.setCustomLayout(
-            listOf(
+            seekButtons + listOf(
                 CommandButton
                     .Builder()
                     .setDisplayName(
