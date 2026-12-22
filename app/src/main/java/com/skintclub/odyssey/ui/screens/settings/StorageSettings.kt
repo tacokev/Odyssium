@@ -256,6 +256,8 @@ fun StorageSettings(
                 },
             )
         }
+
+        TranscriptionSettingsGroup()
     }
 
     confirmClear?.let { (message, action) ->

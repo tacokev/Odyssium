@@ -2,6 +2,7 @@
 
 package com.skintclub.odyssey.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -92,6 +93,8 @@ import com.google.gson.JsonParser
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.club.CLUB_WEB_HOST
+import com.skintclub.odyssey.club.isSecretEpisodeId
 import com.skintclub.odyssey.constants.ThumbnailCornerRadius
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.playback.queues.OdysseyQueue
@@ -568,8 +571,8 @@ private fun ActionIcon(@DrawableRes id: Int) {
 }
 
 /**
- * The episode page's "More options" button, beside Play next / Play: a menu to download, like
- * or add to a playlist (the same actions as the episode's menu).
+ * The episode page's "More options" button, beside Play next / Play: a menu to download, like,
+ * add to a playlist or share (the same actions as the episode's menu).
  */
 @Composable
 internal fun EpisodeMoreOptionsButton(
@@ -689,6 +692,22 @@ internal fun EpisodeMoreOptionsButton(
                     showPlaylistPicker = true
                 },
             )
+
+            // A secret episode has no club page to share.
+            if (!isSecretEpisodeId(episodeId)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.share)) },
+                    leadingIcon = { ActionIcon(R.drawable.share) },
+                    onClick = {
+                        expanded = false
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "https://$CLUB_WEB_HOST/content/$episodeId")
+                        }
+                        context.startActivity(Intent.createChooser(intent, null))
+                    },
+                )
+            }
         }
     }
 }
