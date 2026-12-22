@@ -1,5 +1,8 @@
 package com.skintclub.odyssey.ui.screens.settings
 
+import com.skintclub.odyssey.constants.ClubAudioLoadMode
+import com.skintclub.odyssey.constants.ClubAudioLoadModeKey
+import com.skintclub.odyssey.constants.ShowEpisodeNumberKey
 import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
 import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
 import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
@@ -47,6 +50,8 @@ fun PlayerSettings(
 ) {
     val largeTopBar = rememberLargeTopBarScrollBehavior()
     val (audioQuality, onAudioQualityChange) = rememberEnumPreference(AudioQualityKey, defaultValue = AudioQuality.AUTO)
+    val (audioLoadMode, onAudioLoadModeChange) = rememberEnumPreference(ClubAudioLoadModeKey, defaultValue = ClubAudioLoadMode.SIGNED_COOKIE)
+    val (showEpisodeNumber, onShowEpisodeNumberChange) = rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
     val (audioNormalization, onAudioNormalizationChange) = rememberPreference(AudioNormalizationKey, defaultValue = true)
@@ -74,6 +79,25 @@ fun PlayerSettings(
                         AudioQuality.LOW -> stringResource(R.string.audio_quality_low)
                     }
                 },
+            )
+            EnumListPreference(
+                title = { Text("Load audio from:") },
+                icon = { Icon(painterResource(R.drawable.play), null) },
+                selectedValue = audioLoadMode,
+                valueText = {
+                    when (it) {
+                        ClubAudioLoadMode.SIGNED_COOKIE -> "Signed cookie - Fast but unstable"
+                        ClubAudioLoadMode.CONTENT_REQUEST -> "Content request - Slow but stable"
+                    }
+                },
+                onValueSelected = onAudioLoadModeChange,
+            )
+            SwitchPreference(
+                title = { Text("Show episode number") },
+                icon = { Icon(painterResource(R.drawable.list), null) },
+                description = "Use the episode's numbered short title (e.g. \"#571: For Better or for Worse\") instead of its plain name, everywhere an episode title is shown - including the randomizer.",
+                checked = showEpisodeNumber,
+                onCheckedChange = onShowEpisodeNumberChange,
             )
             SwitchPreference(
                 title = { Text(stringResource(R.string.persistent_queue)) },

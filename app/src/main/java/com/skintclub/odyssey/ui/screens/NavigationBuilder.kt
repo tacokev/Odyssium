@@ -41,7 +41,6 @@ import com.skintclub.odyssey.ui.screens.settings.AppearanceSettings
 import com.skintclub.odyssey.ui.screens.settings.PLAYER_STYLE_SETTINGS_ROUTE
 import com.skintclub.odyssey.ui.screens.settings.PlayerStyleSettings
 import com.skintclub.odyssey.ui.screens.settings.DiscordSettings
-import com.skintclub.odyssey.ui.screens.settings.ClubContentSettings
 import com.skintclub.odyssey.ui.screens.settings.PlayerSettings
 import com.skintclub.odyssey.ui.screens.settings.RandomizerSettings
 import com.skintclub.odyssey.ui.screens.settings.SettingsScreen
@@ -254,9 +253,6 @@ fun NavGraphBuilder.navigationBuilder(
     }
     screen("settings/discord") {
         DiscordSettings(navController, scrollBehavior)
-    }
-    screen("settings/content") {
-        ClubContentSettings(navController, scrollBehavior)
     }
     screen("settings/account") {
         AccountSettings(navController, scrollBehavior)
