@@ -109,6 +109,7 @@ import coil.request.ImageRequest
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubLink
 import com.skintclub.odyssey.club.parseClubLink
+import com.skintclub.odyssey.notifications.CommentReviewNotifier
 import com.skintclub.odyssey.notifications.NewContentNotifier
 import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
 import com.skintclub.odyssey.club.containsSecretShareCode
@@ -354,6 +355,8 @@ class MainActivity : ComponentActivity() {
         }
         // The new content check (see NewContentNotifier); left alone if already scheduled.
         lifecycleScope.launch { NewContentNotifier.schedule(this@MainActivity) }
+        // The posted-comment check (see CommentReviewNotifier), if anything is waiting.
+        lifecycleScope.launch(Dispatchers.IO) { CommentReviewNotifier.ensureScheduled(this@MainActivity) }
 
         lifecycleScope.launch {
             dataStore.data

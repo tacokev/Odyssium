@@ -82,6 +82,12 @@ object CommentReviewNotifier {
         schedule(context)
     }
 
+    /** Makes sure the check is scheduled while something is waiting: called when the app
+     * starts, so a job lost or left over from an older build gets replaced. */
+    fun ensureScheduled(context: Context) {
+        if (load(context).isNotEmpty() && isEnabled(context)) schedule(context)
+    }
+
     private fun schedule(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
         // Left alone if already scheduled - unless it was scheduled for a different service, as
