@@ -47,6 +47,7 @@ import com.skintclub.odyssey.constants.NotifyNewEpisodesKey
 import com.skintclub.odyssey.constants.NotifyNewPodcastsKey
 import com.skintclub.odyssey.notifications.DEFAULT_NEW_CONTENT_CHECK_HOURS
 import com.skintclub.odyssey.notifications.NEW_CONTENT_CHECK_HOURS
+import com.skintclub.odyssey.notifications.CommentReviewNotifier
 import com.skintclub.odyssey.notifications.NewContentCheckResult
 import com.skintclub.odyssey.notifications.NewContentNotifier
 import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
@@ -82,6 +83,7 @@ fun NotificationSettings(
     var commentReviews by rememberPreference(CommentReviewNotifyKey, defaultValue = true)
     var checking by remember { mutableStateOf(false) }
     var checkResult by remember { mutableStateOf<NewContentCheckResult?>(null) }
+    var commentsDecided by remember { mutableStateOf(0) }
 
     // Notifications can be turned off for the app outside it, so check again on coming back.
     var allowed by remember { mutableStateOf(NewContentNotifier.canNotify(context)) }
@@ -158,6 +160,16 @@ fun NotificationSettings(
                 onCheckedChange = { podcasts = it },
                 isEnabled = enabled,
             )
+            SwitchPreference(
+                title = { Text("Comment approvals") },
+                description = "When the club approves or turns down a comment you posted",
+                icon = { Icon(painterResource(R.drawable.notification), null) },
+                checked = commentReviews,
+                onCheckedChange = {
+                    commentReviews = it
+                    if (it && !allowed) askToAllow()
+                },
+            )
         }
 
         PreferenceGroupTitle(title = "Checking")
@@ -173,7 +185,7 @@ fun NotificationSettings(
             )
             PreferenceEntry(
                 title = { Text("Check now") },
-                description = when (val result = checkResult) {
+                description = (when (val result = checkResult) {
                     null -> if (lastCheck > 0) {
                         "Last checked " + DateUtils.getRelativeTimeSpanString(lastCheck, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
                     } else {
@@ -187,6 +199,10 @@ fun NotificationSettings(
                     }
                     NewContentCheckResult.NotLoggedIn -> "Log in to the club first"
                     NewContentCheckResult.Failed -> "Couldn't reach the club"
+                }) + when (commentsDecided) {
+                    0 -> ""
+                    1 -> " · 1 comment reviewed"
+                    else -> " · $commentsDecided comments reviewed"
                 },
                 icon = { Icon(painterResource(R.drawable.sync), null) },
                 trailingContent = if (checking) {
@@ -198,26 +214,14 @@ fun NotificationSettings(
                     if (!checking) {
                         checking = true
                         coroutineScope.launch {
-                            checkResult = NewContentNotifier.check(context)
+                            if (enabled) checkResult = NewContentNotifier.check(context)
+                            // Waiting comments too, so Check now covers everything.
+                            commentsDecided = CommentReviewNotifier.checkAll(context)
                             checking = false
                         }
                     }
                 },
-                isEnabled = enabled,
-            )
-        }
-
-        PreferenceGroupTitle(title = "Comments")
-        PreferenceGroup {
-            SwitchPreference(
-                title = { Text("Comment approvals") },
-                description = "When the club approves or turns down a comment you posted",
-                icon = { Icon(painterResource(R.drawable.notification), null) },
-                checked = commentReviews,
-                onCheckedChange = {
-                    commentReviews = it
-                    if (it && !allowed) askToAllow()
-                },
+                isEnabled = enabled || commentReviews,
             )
         }
     }

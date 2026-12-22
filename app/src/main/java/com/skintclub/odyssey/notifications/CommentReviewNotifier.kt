@@ -107,13 +107,15 @@ object CommentReviewNotifier {
         context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
     }
 
-    /** Checks every waiting comment once, notifying about the ones that have been decided. */
-    suspend fun checkAll(context: Context) {
+    /** Checks every waiting comment once, notifying about the ones that have been decided.
+     * Returns how many were. */
+    suspend fun checkAll(context: Context): Int {
         if (!isEnabled(context)) {
             save(context, emptyList())
             cancel(context)
-            return
+            return 0
         }
+        var decided = 0
         val clubClient = ClubClient(context)
         val now = System.currentTimeMillis()
         val remaining = load(context).mapNotNull { review ->
@@ -129,6 +131,7 @@ object CommentReviewNotifier {
                 Outcome.UNKNOWN -> review.takeIf { now - review.postedAt < GIVE_UP_AFTER_MS }
                 Outcome.APPROVED, Outcome.TURNED_DOWN -> {
                     notify(context, review, approved = outcome == Outcome.APPROVED)
+                    decided++
                     null
                 }
             }
@@ -140,6 +143,7 @@ object CommentReviewNotifier {
             save(context, remaining + added)
         }
         if (load(context).isEmpty()) cancel(context)
+        return decided
     }
 
     private enum class Outcome { WAITING, APPROVED, TURNED_DOWN, UNKNOWN }
