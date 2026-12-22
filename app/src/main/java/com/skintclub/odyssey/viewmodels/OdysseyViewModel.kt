@@ -40,6 +40,7 @@ import com.skintclub.odyssey.club.SilentLoginResult
 import com.skintclub.odyssey.club.tryLoginSilently
 import com.skintclub.odyssey.constants.AutoLoginKey
 import com.skintclub.odyssey.constants.AlternateHomeKey
+import com.skintclub.odyssey.constants.ClubAccessTokenKey
 import com.skintclub.odyssey.constants.ClubViewerIdKey
 import com.skintclub.odyssey.constants.LoggedOutLikesKey
 import com.skintclub.odyssey.constants.ExcludeBonusEpisodesKey
@@ -1036,7 +1037,8 @@ class OdysseyViewModel @Inject constructor(
     private fun updateHomeCategories() {
         val comics = mergeComicSeries(indexedComicSeries.value, clubClient.comicSeriesFrom(_groupings.value))
         val videos = mergeBonusVideoShelves(fetchedVideoShelves.value, _groupings.value)
-        val categories = homeCategoriesFrom(clubClient, _groupings.value, comics, videos, baseAlbums.size)
+        val isLoggedIn = getApplication<Application>().dataStore[ClubAccessTokenKey] != null
+        val categories = homeCategoriesFrom(clubClient, _groupings.value, comics, videos, baseAlbums.size, isLoggedIn)
         if (categories == _homeCategories.value) return
         _homeCategories.value = categories
         prefetchHomeCovers(categories)

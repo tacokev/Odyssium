@@ -395,7 +395,7 @@ private fun articleBlocks(html: String): List<ArticleBlock> {
 /** An article's body: its text, with working links, and its pictures full width. A link to
  * club content or a grouping opens it in the app; anything else, in the browser. */
 @Composable
-private fun ArticleBody(html: String, onClubLink: (ClubLink) -> Unit) {
+internal fun ArticleBody(html: String, onClubLink: (ClubLink) -> Unit) {
     val uriHandler = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
     val blocks = remember(html) { articleBlocks(html) }
