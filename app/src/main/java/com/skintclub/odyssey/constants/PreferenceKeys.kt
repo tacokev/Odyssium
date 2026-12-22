@@ -671,3 +671,23 @@ val LibraryAlbumsKey = stringSetPreferencesKey("libraryAlbums")
 /** IDs of the series and collections added to the library from their page. (By ID, unlike
  * albums: their pages are opened by ID, and a series can share a name with an album.) */
 val LibraryGroupingsKey = stringSetPreferencesKey("libraryGroupings")
+
+/** Settings > Notifications: notify about new content on the club (see NewContentNotifier). */
+val NewContentNotificationsKey = booleanPreferencesKey("newContentNotifications")
+val NotifyNewEpisodesKey = booleanPreferencesKey("notifyNewEpisodes")
+val NotifyNewComicsKey = booleanPreferencesKey("notifyNewComics")
+val NotifyNewPodcastsKey = booleanPreferencesKey("notifyNewPodcasts")
+
+/** How often to check for new content, in hours. */
+val NewContentCheckHoursKey = intPreferencesKey("newContentCheckHours")
+
+/** The newest content ids seen by the last check, so the next one only notifies about the
+ * rest. Missing until the first check, which notifies about nothing. */
+val NewContentSeenIdsKey = stringSetPreferencesKey("newContentSeenIds")
+
+/** When the last check ran, and whether it worked. */
+val NewContentLastCheckKey = longPreferencesKey("newContentLastCheck")
+
+/** Settings > Notifications: notify when the club approves or turns down a posted comment
+ * (see CommentReviewNotifier). */
+val CommentReviewNotifyKey = booleanPreferencesKey("commentReviewNotify")

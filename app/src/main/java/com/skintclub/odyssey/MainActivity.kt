@@ -109,6 +109,8 @@ import coil.request.ImageRequest
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubLink
 import com.skintclub.odyssey.club.parseClubLink
+import com.skintclub.odyssey.notifications.CommentReviewNotifier
+import com.skintclub.odyssey.notifications.NewContentNotifier
 import com.skintclub.odyssey.club.SECRET_EPISODES_ROUTE
 import com.skintclub.odyssey.club.containsSecretShareCode
 import com.skintclub.odyssey.constants.*
@@ -191,6 +193,7 @@ import com.skintclub.odyssey.ui.component.FloatingNavigationBar
 import com.skintclub.odyssey.ui.component.FloatingNavigationBarHeight
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import kotlinx.coroutines.withContext
 import com.skintclub.odyssey.ui.screens.odysseyContentRoute
 
@@ -247,6 +250,11 @@ private fun navPopExit(expressive: Boolean): ExitTransition =
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** A route for the app to open when started from a notification. */
+        const val EXTRA_OPEN_ROUTE = "com.skintclub.odyssey.OPEN_ROUTE"
+    }
+
     @Inject
     lateinit var database: MusicDatabase
 
@@ -261,6 +269,9 @@ class MainActivity : ComponentActivity() {
     /** A club link the app was opened with (tapped anywhere on the phone, or shared to it),
      * waiting for the UI to open it. */
     private val pendingClubLink = MutableStateFlow<ClubLink?>(null)
+
+    /** A screen a notification asked to open ([EXTRA_OPEN_ROUTE]). */
+    private val pendingRoute = MutableStateFlow<String?>(null)
     private val pendingSecretShare = MutableStateFlow<String?>(null)
     private val serviceConnection =
         object : ServiceConnection {
@@ -286,6 +297,10 @@ class MainActivity : ComponentActivity() {
 
     /** Queues [intent]'s club link, if it has one: a tapped link's URL, or a shared one's text. */
     private fun takeClubLink(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_OPEN_ROUTE)?.let { route ->
+            pendingRoute.value = route
+            return
+        }
         val text = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -338,6 +353,10 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
+        // The new content check (see NewContentNotifier); left alone if already scheduled.
+        lifecycleScope.launch { NewContentNotifier.schedule(this@MainActivity) }
+        // The posted-comment check (see CommentReviewNotifier), if anything is waiting.
+        lifecycleScope.launch(Dispatchers.IO) { CommentReviewNotifier.ensureScheduled(this@MainActivity) }
 
         lifecycleScope.launch {
             dataStore.data
@@ -718,6 +737,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    LaunchedEffect(Unit) {
+                        pendingRoute.filterNotNull().collect { route ->
+                            pendingRoute.value = null
+                            runCatching { navController.navigate(route) { launchSingleTop = true } }
+                                .onFailure { Timber.w(it, "Couldn't open $route") }
+                        }
+                    }
                     LaunchedEffect(Unit) {
                         pendingClubLink.filterNotNull().collect { link ->
                             pendingClubLink.value = null
