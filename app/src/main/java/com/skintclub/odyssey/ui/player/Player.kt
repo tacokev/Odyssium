@@ -682,6 +682,7 @@ fun BottomSheetPlayer(
             val inactiveColor = progressColor.copy(alpha = progressColor.alpha * (77f / 255f))
             val durationMs = if (duration == C.TIME_UNSET || duration <= 0L) 0L else duration
             val shownPosition = sliderPosition ?: position
+            val ads by playerConnection.service.currentAds.collectAsState()
             Column(Modifier.padding(horizontal = PlayerHorizontalPadding)) {
                 PlaybackProgressSlider(
                     value = if (durationMs > 0) (shownPosition.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
@@ -697,6 +698,15 @@ fun BottomSheetPlayer(
                     enabled = durationMs > 0,
                     style = sliderStyle,
                     trackThicknessDp = sliderThickness.coerceIn(2f, 10f),
+                    adMarkers = MaterialTheme.colorScheme.adMarkers(
+                        ads = if (durationMs > 0) {
+                            ads.map { (it.startMs.toFloat() / durationMs).coerceIn(0f, 1f)..(it.endMs.toFloat() / durationMs).coerceIn(0f, 1f) }
+                        } else {
+                            emptyList()
+                        },
+                        barColor = progressColor,
+                        contentColor = textColor,
+                    ),
                     colors = SliderDefaults.colors(
                         thumbColor = progressColor,
                         activeTrackColor = progressColor,
