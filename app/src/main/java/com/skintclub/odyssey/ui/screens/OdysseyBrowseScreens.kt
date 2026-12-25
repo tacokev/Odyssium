@@ -1,7 +1,6 @@
 package com.skintclub.odyssey.ui.screens
 
 import com.skintclub.odyssey.ui.component.shimmer.CoverGridPlaceholder
-import com.skintclub.odyssey.ui.utils.coverArtKey
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -141,7 +140,6 @@ fun OdysseyAlbumsScreen(
                     title = album.name,
                     subtitle = "${album.episodes.size} episodes",
                     thumbnailUrl = album.coverUrl,
-                    sharedKey = coverArtKey(album.name),
                     modifier = Modifier.animateItem().combinedClickable(
                         onClick = {
                             navController.navigate("odyssey_album/${Uri.encode(album.name)}")
@@ -563,7 +561,6 @@ private fun OdysseyGroupingGridScreen(
                 subtitle = "${grouping.contentList.count { isPlayableContent(it) }} episodes",
                 thumbnailUrl = grouping.imageUrl,
                 // Flies into the header of the grouping page it opens, as the albums grid does.
-                sharedKey = coverArtKey(grouping.name),
                 modifier = Modifier.combinedClickable(
                     onClick = {
                         navController.navigate("odyssey_grouping/${Uri.encode(grouping.id)}")

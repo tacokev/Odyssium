@@ -3,6 +3,7 @@ package com.skintclub.odyssey.ui.screens.settings
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -143,7 +144,7 @@ fun SettingsScreen(
 /**
  * The top of Settings: who's using the app, with the everyday account actions right there.
  * The picture switches profile (or logs in), the button beside the name logs in or out, and
- * Account settings opens everything else.
+ * Account settings opens everything else. Listening stats are beside it.
  */
 @Composable
 private fun AccountTile(navController: NavController) {
@@ -230,13 +231,20 @@ private fun AccountTile(navController: NavController) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        FilledTonalButton(
-            onClick = { navController.navigate("settings/account") },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(painterResource(R.drawable.settings), contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Account settings")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { navController.navigate("stats") }) {
+                Icon(painterResource(R.drawable.trending_up), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.stats), maxLines = 1)
+            }
+            FilledTonalButton(
+                onClick = { navController.navigate("settings/account") },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(painterResource(R.drawable.settings), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Account settings", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

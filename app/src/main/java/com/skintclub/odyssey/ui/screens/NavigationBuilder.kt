@@ -1,8 +1,6 @@
 package com.skintclub.odyssey.ui.screens
 
 import android.annotation.SuppressLint
-import androidx.compose.runtime.CompositionLocalProvider
-import com.skintclub.odyssey.ui.utils.LocalNavAnimatedVisibilityScope
 import androidx.compose.foundation.background
 import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.layout.Box
@@ -40,6 +38,8 @@ import com.skintclub.odyssey.ui.screens.settings.NotificationSettings
 import com.skintclub.odyssey.ui.screens.settings.UpdateSettings
 import com.skintclub.odyssey.ui.screens.settings.AccountSettings
 import com.skintclub.odyssey.ui.screens.settings.AppearanceSettings
+import com.skintclub.odyssey.ui.screens.settings.HOME_LAYOUT_SETTINGS_ROUTE
+import com.skintclub.odyssey.ui.screens.settings.HomeLayoutSettings
 import com.skintclub.odyssey.ui.screens.settings.PLAYER_STYLE_SETTINGS_ROUTE
 import com.skintclub.odyssey.ui.screens.settings.PlayerStyleSettings
 import com.skintclub.odyssey.ui.screens.settings.DiscordSettings
@@ -232,6 +232,9 @@ fun NavGraphBuilder.navigationBuilder(
     screen("settings/appearance") {
         AppearanceSettings(navController, scrollBehavior)
     }
+    screen(HOME_LAYOUT_SETTINGS_ROUTE) {
+        HomeLayoutSettings(navController)
+    }
     screen(PLAYER_STYLE_SETTINGS_ROUTE) {
         PlayerStyleSettings(navController, scrollBehavior)
     }
@@ -296,10 +299,9 @@ private fun NavGraphBuilder.screen(
     content: @Composable (NavBackStackEntry) -> Unit,
 ) = composable(route, arguments) composable@{ backStackEntry ->
     // Going back, the page being left stays on top until its whole exit has finished - including
-    // the slow tail of its spring scale and any cover flying back to its grid - and until then it
+    // the slow tail of its spring scale - and until then it
     // swallowed every tap meant for the screen underneath. Once its fade-out is done (so it can't
-    // be seen anyway) it stops taking touches, while still drawing and staying attached so its
-    // shared cover keeps flying back. A predictive back gesture still being dragged is left alone.
+    // be seen anyway) it stops taking touches. A predictive back gesture still being dragged is left alone.
     val transition = this@composable.transition
     // isSeeking is @RestrictTo, but it's the only way to tell a predictive back drag from a committed exit.
     @SuppressLint("RestrictedApi")
@@ -319,10 +321,7 @@ private fun NavGraphBuilder.screen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface),
     ) {
-        // `this` is the destination's AnimatedContentScope, which shared elements animate with.
-        CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-            content(backStackEntry)
-        }
+        content(backStackEntry)
     }
 }
 
@@ -332,8 +331,7 @@ private const val OFFSCREEN_TOUCH_PX = 100_000
 /**
  * Takes the page out of hit testing without changing what's drawn: its layout is placed far
  * off-screen, so touches fall through to whatever is underneath, while its drawing is shifted
- * straight back so it still shows (and finishes fading) where it was. It stays attached, so a
- * shared cover flying back to its grid keeps animating smoothly.
+ * straight back so it still shows (and finishes fading) where it was.
  */
 private fun Modifier.ignoreTouches(): Modifier =
     this

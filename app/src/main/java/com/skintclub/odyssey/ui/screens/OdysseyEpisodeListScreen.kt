@@ -3,8 +3,6 @@ package com.skintclub.odyssey.ui.screens
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import com.skintclub.odyssey.ui.component.shimmer.ListPlaceholder
-import com.skintclub.odyssey.ui.utils.sharedArtwork
-import com.skintclub.odyssey.ui.utils.coverArtKey
 import com.skintclub.odyssey.ui.utils.coverThumbCacheKey
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material3.AlertDialog
@@ -241,7 +239,7 @@ fun OdysseyEpisodeListScreen(
                                 ImageRequest.Builder(context)
                                     .data(grouping.imageUrl)
                                     // The grid tile's cover is already in memory: show it at
-                                    // once so the shared-element flight never draws an empty box.
+                                    // once while the full-size one loads.
                                     .placeholderMemoryCacheKey(coverThumbCacheKey(grouping.imageUrl))
                                     .build()
                             }
@@ -250,7 +248,6 @@ fun OdysseyEpisodeListScreen(
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .sharedArtwork(coverArtKey(grouping.name))
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(ThumbnailCornerRadius)),

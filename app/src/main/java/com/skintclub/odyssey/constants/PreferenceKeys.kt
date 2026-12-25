@@ -27,8 +27,6 @@ val AutoUpdateCheckKey = booleanPreferencesKey("autoUpdateCheck")
 val LastUpdateCheckKey = longPreferencesKey("lastUpdateCheck")
 /** A release the user chose to skip: the launch check doesn't offer it again. */
 val SkippedUpdateVersionKey = stringPreferencesKey("skippedUpdateVersion")
-/** On (the default): pages open with the expressive grow-and-fade. Off: the basic slide. */
-val ExpressiveNavAnimationsKey = booleanPreferencesKey("expressiveNavAnimations")
 val DefaultOpenTabKey = stringPreferencesKey("defaultOpenTab")
 val GridItemsSizeKey = stringPreferencesKey("gridItemSize")
 val SliderStyleKey = stringPreferencesKey("sliderStyle")
@@ -431,9 +429,14 @@ val SyncPlaylistsToClubKey = booleanPreferencesKey("syncPlaylistsToClub")
  * Off by default. */
 val AutoLoginKey = booleanPreferencesKey("clubAutoLogin")
 
-/** "Alternate home page" (Appearance): Home shows the club's banners and its newest content
+/** "Alternate home page" (Appearance): Home shows posters of what's new and rows of content
  * above smaller category tiles, instead of just the big tiles. Off by default. */
 val AlternateHomeKey = booleanPreferencesKey("alternateHome")
+
+/** The alternate Home page's sections in order, as comma-separated HomeSection ids (the default
+ * order when empty), and the ids of the ones left out. */
+val HomeSectionOrderKey = stringPreferencesKey("homeSectionOrder")
+val HomeHiddenSectionsKey = stringSetPreferencesKey("homeHiddenSections")
 
 /** Whether the welcome screen has been seen (and left, by logging in or skipping). It's only
  * shown once: logged out after that, the app is used without an account (see FreeRadio). */
@@ -677,8 +680,9 @@ val CountryCodeToName =
 
 /** Metrolist's sleep timer defaults: the length it opens on, and its two options. */
 val SleepTimerDefaultMinutesKey = intPreferencesKey("sleepTimerDefaultMinutes")
-/** Comment board: show every comment's replies, rather than a "View replies" button. */
-val CommentsExpandRepliesKey = booleanPreferencesKey("commentsExpandReplies")
+/** Comment board: the ids of comments posted from this app, to show them on your own side. The
+ * club doesn't say which comments are yours, and names aren't unique. */
+val OwnCommentIdsKey = stringSetPreferencesKey("ownCommentIds")
 
 val SleepTimerDefaultFinishCurrentKey = booleanPreferencesKey("sleepTimerDefaultFinishCurrent")
 val SleepTimerDefaultFadeOutKey = booleanPreferencesKey("sleepTimerDefaultFadeOut")

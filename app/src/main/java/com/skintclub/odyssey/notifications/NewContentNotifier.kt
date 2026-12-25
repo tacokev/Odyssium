@@ -1,5 +1,6 @@
 package com.skintclub.odyssey.notifications
 
+import android.annotation.SuppressLint
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -154,6 +155,8 @@ object NewContentNotifier {
         )
     }
 
+    // canNotify checks the permission, which lint can't see.
+    @SuppressLint("MissingPermission")
     private suspend fun notify(context: Context, item: ClubContent, kind: NewContentKind) {
         if (!canNotify(context)) return
         ensureChannel(context)
@@ -177,6 +180,8 @@ object NewContentNotifier {
     }
 
     /** Bundles several at once under one heading. */
+    // canNotify checks the permission, which lint can't see.
+    @SuppressLint("MissingPermission")
     private fun notifySummary(context: Context, count: Int) {
         if (!canNotify(context)) return
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)

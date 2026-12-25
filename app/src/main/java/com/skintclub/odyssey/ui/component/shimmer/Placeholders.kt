@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +131,33 @@ fun CategoryTilesPlaceholder(
                     .aspectRatio(2f),
                 RoundedCornerShape(16.dp),
             )
+        }
+    }
+}
+
+/** The alternate Home page while the club library loads: a poster, shortcuts and a row. */
+@Composable
+fun AlternateHomePlaceholder(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
+    ShimmerHost(modifier.padding(contentPadding)) {
+        PlaceholderBlock(
+            Modifier.padding(horizontal = 24.dp, vertical = 12.dp).widthIn(max = 400.dp).fillMaxWidth().aspectRatio(1f),
+            RoundedCornerShape(32.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            repeat(3) { PlaceholderBlock(Modifier.weight(1f).height(40.dp), CircleShape) }
+        }
+        LinePlaceholder(0.45f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), height = 20.dp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
+        ) {
+            repeat(2) { PlaceholderBlock(Modifier.size(148.dp), RoundedCornerShape(8.dp)) }
         }
     }
 }

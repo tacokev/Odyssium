@@ -9,12 +9,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -31,24 +39,32 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,17 +81,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.node.Ref
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import coil.compose.AsyncImage
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
@@ -90,21 +109,21 @@ import com.skintclub.odyssey.club.ODYSSEY_COMMENT_BOARD_ROUTE
 import com.skintclub.odyssey.club.parseCommentsPage
 import com.skintclub.odyssey.club.parsePostedComment
 import com.skintclub.odyssey.constants.CommentReviewNotifyKey
-import com.skintclub.odyssey.constants.CommentsExpandRepliesKey
+import com.skintclub.odyssey.constants.OwnCommentIdsKey
 import com.skintclub.odyssey.notifications.CommentReviewNotifier
 import com.skintclub.odyssey.notifications.PendingCommentReview
 import com.skintclub.odyssey.ui.component.IconButton
-import com.skintclub.odyssey.ui.theme.capsuleColor
-import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.time.Instant
 
 private const val COMMENTS_PAGE_SIZE = 20
 
@@ -166,11 +185,11 @@ fun CommentBoardScreen(
     val listState = rememberLazyListState()
     var booth by remember { mutableStateOf<ClubContentDetails?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    val refreshState = rememberPullToRefreshState()
     var showTitleMenu by remember { mutableStateOf(false) }
     var responseToShow by remember { mutableStateOf<String?>(null) }
-    var expandAllReplies by rememberPreference(CommentsExpandRepliesKey, false)
+    var ownIds by rememberPreference(OwnCommentIdsKey, emptySet())
     val expandedIds = remember { mutableStateListOf<String>() }
-    val scrollBehavior = appBarScrollBehavior()
 
     // The comment being replied to, if any: always a top-level one, since the club's replies
     // don't nest.
@@ -241,6 +260,7 @@ fun CommentBoardScreen(
                     runCatching { parseCommentsPage(clubClient.fetchComment(bare.id)).comments.firstOrNull { it.id == bare.id } }
                         .getOrNull() ?: bare
                 }
+                if (posted != null) ownIds = ownIds + posted.id
                 if (posted == null) Timber.w("Posted a comment but couldn't read it back: $response")
                 // Shown straight away, marked as waiting, since the club only lists it for
                 // everyone once it's approved.
@@ -299,11 +319,15 @@ fun CommentBoardScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-    ) {
+    // Going back brings the bottom bar's space back at once, which would make the message box jump
+    // up while this page is still fading out. So it's only followed while this page is current.
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val latestInsets = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
+    val bottomInsets = remember { Ref<WindowInsets>().apply { value = latestInsets } }
+    if (currentEntry?.destination?.route == ODYSSEY_COMMENT_BOARD_ROUTE) bottomInsets.value = latestInsets
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Stays put: collapsing would resize the list below it mid-scroll, moving it twice as fast.
         TopAppBar(
             title = {
                 Box {
@@ -323,22 +347,24 @@ fun CommentBoardScreen(
                     }
                 }
             },
-            scrollBehavior = scrollBehavior,
             colors = collapsingTopAppBarColors(),
             navigationIcon = {
                 IconButton(onClick = navController::navigateUp, onLongClick = navController::backToMain) {
                     Icon(painterResource(R.drawable.arrow_back), contentDescription = null)
                 }
             },
-            actions = {
-                IconButton(onClick = openGuidelines, onLongClick = {}) {
-                    Icon(painterResource(R.drawable.info), contentDescription = "Posting guidelines")
-                }
-            },
         )
 
         PullToRefreshBox(
             isRefreshing = refreshing,
+            state = refreshState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = refreshState,
+                    isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            },
             onRefresh = {
                 scope.launch {
                     refreshing = true
@@ -350,7 +376,7 @@ fun CommentBoardScreen(
         ) {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(bottom = 8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // Always first, so the list holds on to the top as comments load in below it,
@@ -361,45 +387,17 @@ fun CommentBoardScreen(
                         CornerBoothHeader(details, onClubLink = viewModel::openClubLink, onGuidelines = openGuidelines)
                     }
                 }
-                item(key = "expand") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { expandAllReplies = !expandAllReplies }
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                    ) {
-                        Text("Expand replies", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Switch(checked = expandAllReplies, onCheckedChange = { expandAllReplies = it })
-                    }
-                }
-                items(feed.comments, key = { it.id }) { comment ->
-                    val expanded = expandAllReplies || comment.id in expandedIds
+                itemsIndexed(feed.comments, key = { _, comment -> comment.id }) { index, comment ->
+                    val day = comment.day
                     Column {
-                        CommentItem(comment = comment, onReply = { startReply(comment, comment) })
-                        if (comment.replies.isNotEmpty()) {
-                            if (!expandAllReplies) {
-                                TextButton(
-                                    onClick = { if (expanded) expandedIds -= comment.id else expandedIds += comment.id },
-                                    modifier = Modifier.padding(start = 56.dp),
-                                ) {
-                                    Text(
-                                        when {
-                                            expanded -> "Hide replies"
-                                            comment.replies.size == 1 -> "View 1 reply"
-                                            else -> "View ${comment.replies.size} replies"
-                                        },
-                                    )
-                                }
-                            }
-                            AnimatedVisibility(visible = expanded) {
-                                Column {
-                                    comment.replies.forEach { reply ->
-                                        CommentItem(reply, isReply = true, onReply = { startReply(reply, comment) })
-                                    }
-                                }
-                            }
-                        }
+                        if (day != null && day != feed.comments.getOrNull(index - 1)?.day) DayLabel(day)
+                        CommentThread(
+                            comment = comment,
+                            ownIds = ownIds,
+                            expanded = comment.id in expandedIds,
+                            onToggleReplies = { if (!expandedIds.remove(comment.id)) expandedIds += comment.id },
+                            onReply = { startReply(it, comment) },
+                        )
                     }
                 }
                 item(key = "footer") {
@@ -408,15 +406,12 @@ fun CommentBoardScreen(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                     ) {
                         when {
-                            feed.loading -> CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                            // Pulling to refresh shows its own.
+                            feed.loading -> if (!refreshing) LoadingIndicator()
                             feed.failed -> TextButton(onClick = { scope.launch { feed.loadMore(clubClient) } }) {
                                 Text("Couldn't load comments - retry")
                             }
-                            feed.endReached && feed.comments.isEmpty() -> Text(
-                                "No comments yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            feed.endReached && feed.comments.isEmpty() -> NoComments()
                         }
                     }
                 }
@@ -436,6 +431,7 @@ fun CommentBoardScreen(
             onNotifyOnReviewChange = { notifyOnReview = it },
             onPost = ::post,
             focusRequester = focusRequester,
+            bottomInsets = bottomInsets.value ?: latestInsets,
         )
     }
 }
@@ -452,57 +448,85 @@ private fun CommentComposer(
     onNotifyOnReviewChange: (Boolean) -> Unit,
     onPost: () -> Unit,
     focusRequester: FocusRequester,
+    bottomInsets: WindowInsets,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier
-                .windowInsetsPadding(
-                    LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).union(WindowInsets.ime),
-                )
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .windowInsetsPadding(bottomInsets.union(WindowInsets.ime))
+                .padding(12.dp)
                 .animateContentSize(),
         ) {
             if (replyingTo != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.reply), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Replying to ${replyingTo.userName}",
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(start = 16.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.reply),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
                     )
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(
+                            "Replying to ${replyingTo.userName}",
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            replyingTo.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     IconButton(onClick = onCancelReply, onLongClick = {}) {
                         Icon(painterResource(R.drawable.close), contentDescription = "Cancel reply", modifier = Modifier.size(18.dp))
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+            Row(verticalAlignment = Alignment.Bottom) {
+                TextField(
                     value = draft,
                     onValueChange = onDraftChange,
-                    placeholder = { Text(if (replyingTo != null) "Write a reply" else "Add a comment") },
+                    placeholder = { Text(if (replyingTo != null) "Write a reply" else "Message") },
                     enabled = !posting,
                     maxLines = 5,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    ),
                     modifier = Modifier.weight(1f).focusRequester(focusRequester),
                 )
-                Spacer(Modifier.width(4.dp))
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                    if (posting) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                    } else {
-                        IconButton(onClick = onPost, onLongClick = {}, enabled = draft.text.isNotBlank()) {
-                            Icon(
-                                painterResource(R.drawable.send),
-                                contentDescription = "Post",
-                                tint = if (draft.text.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                Spacer(Modifier.width(8.dp))
+                if (posting) {
+                    LoadingIndicator(Modifier.size(56.dp))
+                } else {
+                    FilledIconButton(
+                        onClick = onPost,
+                        enabled = draft.text.isNotBlank(),
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.send), contentDescription = "Post")
                     }
                 }
             }
@@ -526,8 +550,8 @@ private fun CommentComposer(
     }
 }
 
-/** The Corner Booth article at the top: its picture and title, with any news in it collapsed
- * until tapped, and the posting guidelines. */
+/** The Corner Booth article, like a chat's pinned message: its picture and title, with any news
+ * in it collapsed until tapped, and the posting guidelines. */
 @Composable
 private fun CornerBoothHeader(details: ClubContentDetails, onClubLink: (ClubLink) -> Unit, onGuidelines: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -536,9 +560,9 @@ private fun CornerBoothHeader(details: ClubContentDetails, onClubLink: (ClubLink
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.capsuleColor)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .animateContentSize()
             .padding(16.dp),
     ) {
@@ -548,103 +572,261 @@ private fun CornerBoothHeader(details: ClubContentDetails, onClubLink: (ClubLink
                     model = image,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)),
+                    modifier = Modifier.size(64.dp).clip(MaterialShapes.Cookie9Sided.toShape()),
                 )
                 Spacer(Modifier.width(16.dp))
             }
-            Text(
-                text = details.shortName?.takeIf { it.isNotBlank() } ?: details.name ?: "Corner Booth",
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
-        details.description?.takeIf { it.isNotBlank() }?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (body != null && expanded) {
-            Spacer(Modifier.height(8.dp))
-            ArticleBody(html = body, onClubLink = onClubLink)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-            if (body != null) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "Show less" else "Read the latest")
-                    Icon(
-                        painterResource(if (expanded) R.drawable.expand_less else R.drawable.expand_more),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+            Column {
+                Text(
+                    text = details.shortName?.takeIf { it.isNotBlank() } ?: details.name ?: "Corner Booth",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                )
+                details.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            TextButton(onClick = onGuidelines) {
-                Icon(painterResource(R.drawable.info), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Posting guidelines")
+        }
+        if (body != null && expanded) {
+            Spacer(Modifier.height(12.dp))
+            ArticleBody(html = body, onClubLink = onClubLink)
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 12.dp),
+        ) {
+            if (body != null) {
+                FilledTonalButton(onClick = { expanded = !expanded }, shapes = ButtonDefaults.shapes()) {
+                    Text(if (expanded) "Show less" else "Read the latest")
+                }
+            }
+            TextButton(onClick = onGuidelines, shapes = ButtonDefaults.shapes()) { Text("Guidelines") }
+        }
+    }
+}
+
+private val ClubComment.day: LocalDate?
+    get() = createdAt?.atZone(ZoneId.systemDefault())?.toLocalDate()
+
+/** The day the messages under it were posted. */
+@Composable
+private fun DayLabel(day: LocalDate) {
+    val context = LocalContext.current
+    val today = LocalDate.now()
+    val label = when (day) {
+        today -> stringResource(R.string.today)
+        today.minusDays(1) -> stringResource(R.string.yesterday)
+        else -> DateUtils.formatDateTime(
+            context,
+            day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL,
+        )
+    }
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** A comment, and below it a button that opens and closes its replies. */
+@Composable
+private fun CommentThread(
+    comment: ClubComment,
+    ownIds: Set<String>,
+    expanded: Boolean,
+    onToggleReplies: () -> Unit,
+    onReply: (ClubComment) -> Unit,
+) {
+    // Only the poster gets to see a comment before it's approved.
+    fun isOwn(it: ClubComment) = it.isPending || it.id in ownIds
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        MessageBubble(
+            comment = comment,
+            isOwn = isOwn(comment),
+            onReply = { onReply(comment) },
+            besideReply = {
+                if (comment.replies.isNotEmpty()) RepliesButton(comment.replies, expanded, onToggleReplies)
+            },
+        )
+        if (comment.replies.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = expanded,
+                // Springs without a bounce, since the comments below move along with it.
+                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
+                Column(Modifier.padding(start = 44.dp)) {
+                    comment.replies.forEach { reply ->
+                        MessageBubble(
+                            comment = reply,
+                            isOwn = isOwn(reply),
+                            isReply = true,
+                            shownDay = comment.day,
+                            onReply = { onReply(reply) },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** A comment: who, when and what, with a Reply button. */
+/** "3 replies" beside the pictures of who wrote them, after YouTube's. */
 @Composable
-private fun CommentItem(
-    comment: ClubComment,
-    onReply: () -> Unit,
-    isReply: Boolean = false,
+private fun RepliesButton(
+    replies: List<ClubComment>,
+    expanded: Boolean,
+    onClick: () -> Unit,
 ) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "repliesArrow",
+    )
+    val count = if (replies.size == 1) "1 reply" else "${replies.size} replies"
     Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = if (isReply) 64.dp else 16.dp, end = 16.dp, top = 8.dp),
+            .clip(CircleShape)
+            .clickable(onClickLabel = if (expanded) "Hide replies" else "Show replies", onClick = onClick)
+            .heightIn(min = 32.dp)
+            .padding(horizontal = 8.dp),
     ) {
-        Avatar(comment.userName, comment.userPicture, size = if (isReply) 28 else 36)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    comment.userName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                comment.createdAt?.let { at ->
-                    val now = System.currentTimeMillis()
-                    Text(
-                        "  " + if (now - at.toEpochMilli() < DateUtils.MINUTE_IN_MILLIS) {
-                            "Just now"
-                        } else {
-                            DateUtils.getRelativeTimeSpanString(at.toEpochMilli(), now, DateUtils.MINUTE_IN_MILLIS)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(comment.message, style = MaterialTheme.typography.bodyMedium)
-            if (comment.isPending) {
-                Text(
-                    "Waiting for approval",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            } else {
-                Text(
-                    "Reply",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onReply)
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                )
+        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            replies.distinctBy { it.userName to it.userPicture }.take(3).forEach { reply ->
+                Avatar(reply.userName, reply.userPicture, size = 20)
             }
         }
+        Text(
+            count,
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+        Icon(
+            painterResource(R.drawable.expand_more),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation },
+        )
+    }
+}
+
+/** One message: yours on the right, everyone else's on the left with their name and picture.
+ * [shownDay] is the day already shown above it; from any other day, its time includes the date. */
+@Composable
+private fun MessageBubble(
+    comment: ClubComment,
+    isOwn: Boolean,
+    onReply: () -> Unit,
+    isReply: Boolean = false,
+    shownDay: LocalDate? = comment.day,
+    besideReply: @Composable () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val contentColor = if (isOwn) colors.onPrimaryContainer else colors.onSurface
+    val time = remember(comment.createdAt, shownDay) {
+        comment.createdAt?.let { at ->
+            val date = if (comment.day == shownDay) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+            DateUtils.formatDateTime(context, at.toEpochMilli(), DateUtils.FORMAT_SHOW_TIME or date)
+        }
+    }
+    Row(
+        horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start,
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+    ) {
+        if (!isOwn) {
+            Avatar(comment.userName, comment.userPicture, size = if (isReply) 28 else 36)
+            Spacer(Modifier.width(8.dp))
+        }
+        Column(
+            horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .padding(start = if (isOwn) 48.dp else 0.dp, end = if (isOwn) 0.dp else 24.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    // The squarer corner points at whoever's talking.
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = if (isOwn) 22.dp else 6.dp,
+                            topEnd = if (isOwn) 6.dp else 22.dp,
+                            bottomStart = 22.dp,
+                            bottomEnd = 22.dp,
+                        ),
+                    )
+                    .background(if (isOwn) colors.primaryContainer else colors.surfaceContainerHigh)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                if (!isOwn) {
+                    Text(
+                        comment.userName,
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        // The same person always gets the same color.
+                        color = listOf(colors.primary, colors.tertiary, colors.secondary)[comment.userName.hashCode().mod(3)],
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(comment.message, style = MaterialTheme.typography.bodyLarge, color = contentColor)
+                Text(
+                    listOfNotNull(time, "Waiting for approval".takeIf { comment.isPending }).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.7f),
+                    modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // The club can't take a reply to something it hasn't approved.
+                if (!comment.isPending) {
+                    Text(
+                        "Reply",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onReply)
+                            .padding(vertical = 6.dp, horizontal = 14.dp),
+                    )
+                }
+                besideReply()
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoComments() {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 32.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(96.dp)
+                .clip(MaterialShapes.Cookie9Sided.toShape())
+                .background(MaterialTheme.colorScheme.primaryContainer),
+        ) {
+            Icon(
+                painterResource(R.drawable.comment),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+        Text("No comments yet", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(top = 16.dp))
     }
 }
 

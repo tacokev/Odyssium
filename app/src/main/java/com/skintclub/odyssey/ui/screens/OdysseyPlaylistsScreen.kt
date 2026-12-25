@@ -41,7 +41,6 @@ import com.skintclub.odyssey.club.SECRET_EPISODES_TITLE
 import com.skintclub.odyssey.constants.LibraryAlbumsKey
 import com.skintclub.odyssey.constants.LibraryGroupingsKey
 import com.skintclub.odyssey.constants.ShowClubPlaylistsKey
-import com.skintclub.odyssey.ui.utils.coverArtKey
 import com.skintclub.odyssey.ui.menu.CreatePlaylistDialog
 import com.skintclub.odyssey.ui.menu.ImportPlaylistListDialog
 import com.skintclub.odyssey.ui.menu.rememberPlaylistFileImporter
@@ -181,7 +180,6 @@ fun OdysseyPlaylistsScreen(
                 title = album.name,
                 subtitle = "${album.episodes.size} episodes",
                 thumbnailUrl = album.coverUrl,
-                sharedKey = coverArtKey(album.name),
                 modifier = Modifier.animateItem().combinedClickable(
                     onClick = { navController.navigate("odyssey_album/${Uri.encode(album.name)}") },
                     onLongClick = {
@@ -199,7 +197,6 @@ fun OdysseyPlaylistsScreen(
                 title = grouping.name,
                 subtitle = "${grouping.contentList.count { isPlayableContent(it) }} episodes",
                 thumbnailUrl = grouping.imageUrl,
-                sharedKey = coverArtKey(grouping.name),
                 modifier = Modifier.animateItem().combinedClickable(
                     onClick = { navController.navigate("odyssey_grouping/${Uri.encode(grouping.id)}") },
                     onLongClick = {

@@ -53,7 +53,7 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.ui.component.IconButton
 import com.skintclub.odyssey.ui.utils.backToMain
 
-private const val GITHUB_URL = "https://github.com/tacokev/SkintClub"
+private const val GITHUB_URL = "https://github.com/tacokev/Odyssium"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

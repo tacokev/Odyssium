@@ -1,5 +1,6 @@
 package com.skintclub.odyssey.ui.screens.settings
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,6 +86,8 @@ enum class ThemePaletteStyle(val label: String) {
 
 /** The theme mode, kept in the older [DarkModeKey] and [PureBlackKey] that the player screens
  * read too. Pure black always means dark. */
+// Only passes on to those two, which are remembered; it has no state of its own to lose.
+@SuppressLint("UnrememberedMutableState")
 @Composable
 fun rememberThemeMode(): MutableState<ThemeMode> {
     var darkMode by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)

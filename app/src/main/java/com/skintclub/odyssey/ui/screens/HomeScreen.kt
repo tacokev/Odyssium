@@ -1,10 +1,9 @@
 package com.skintclub.odyssey.ui.screens
 
+import com.skintclub.odyssey.ui.component.shimmer.AlternateHomePlaceholder
 import com.skintclub.odyssey.ui.component.shimmer.LoadingCrossfade
 import com.skintclub.odyssey.ui.component.shimmer.CategoryTilesPlaceholder
-import com.skintclub.odyssey.ui.utils.claimsSharedArtwork
 import com.skintclub.odyssey.ui.utils.coverThumbCacheKey
-import com.skintclub.odyssey.ui.utils.sharedTileArtwork
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -133,20 +132,27 @@ fun HomeScreen(
                 modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             )
         } else if (alternateHome) {
-            AlternateHome(
-                feed = homeFeed,
-                categories = categories,
-                albums = viewModel.albums.collectAsState().value,
-                navController = navController,
-                onOpenLink = viewModel::openClubLink,
-                contentPadding = LocalPlayerAwareWindowInsets.current
-                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
-                    .add(WindowInsets(top = 8.dp, bottom = 8.dp))
-                    .asPaddingValues(),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-            )
+            val shelves by viewModel.homeShelves.collectAsState()
+            val padding = LocalPlayerAwareWindowInsets.current
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top + WindowInsetsSides.Bottom)
+                .add(WindowInsets(top = 8.dp, bottom = 8.dp))
+                .asPaddingValues()
+            LoadingCrossfade(
+                loading = categories.isEmpty() && isClubRefreshing,
+                placeholder = { AlternateHomePlaceholder(contentPadding = padding) },
+            ) {
+                AlternateHome(
+                    feed = homeFeed,
+                    shelves = shelves,
+                    categories = categories,
+                    navController = navController,
+                    onOpenLink = viewModel::openClubLink,
+                    contentPadding = padding,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                )
+            }
         } else LoadingCrossfade(
             // A first load with nothing cached: show the tiles' shapes until they arrive.
             loading = categories.isEmpty() && isClubRefreshing,
@@ -187,12 +193,15 @@ fun HomeScreen(
         title = stringResource(R.string.home),
         scrollBehavior = scrollBehavior,
     ) { floating ->
-        TopBarIconButton(
-            onClick = { navController.navigate("stats") },
-            floating = floating,
-            icon = R.drawable.trending_up,
-            contentDescription = stringResource(R.string.stats),
-        )
+        // The comment board needs a login to read.
+        if (isLoggedIn != false) {
+            TopBarIconButton(
+                onClick = { navController.navigate(ODYSSEY_COMMENT_BOARD_ROUTE) },
+                floating = floating,
+                icon = R.drawable.comment,
+                contentDescription = "Comment Board",
+            )
+        }
         TopBarIconButton(
             onClick = { navController.navigate("history") },
             floating = floating,
@@ -218,7 +227,6 @@ private val CategoryBackgrounds = mapOf(
     "odyssey_podcasts" to R.drawable.hero_radio,
     ODYSSEY_COMICS_ROUTE to R.drawable.hero_themes,
     ODYSSEY_VIDEOS_ROUTE to R.drawable.hero_badges,
-    ODYSSEY_COMMENT_BOARD_ROUTE to R.drawable.hero_articles,
 )
 
 private const val COLLAGE_ROWS = 2
@@ -377,11 +385,8 @@ fun CoverGridTile(
     modifier: Modifier = Modifier,
     icon: (@Composable () -> Unit)? = null,
     iconBackgroundColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    /** Shared-element key, so the cover flies into the page this tile opens. */
-    sharedKey: String? = null,
 ) {
     val context = LocalContext.current
-    val tileModifier = modifier.claimsSharedArtwork(sharedKey)
 
     // A 2-column grid can show 100+ of these at once as you scroll. Decoding
     // each cover at the tile's on-screen size (400-500px on a dense display)
@@ -412,12 +417,12 @@ fun CoverGridTile(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.sharedTileArtwork(sharedKey).then(modifier),
+                modifier = modifier,
             )
         }
     }
 
-    Column(modifier = tileModifier.padding(12.dp)) {
+    Column(modifier = modifier.padding(12.dp)) {
         Cover(
             modifier = Modifier
                 .fillMaxWidth()

@@ -14,9 +14,6 @@
 
     <!-- Home -->
     <string name="history">History</string>
-    <string name="expressive_animations">Expressive animations</string>
-    <string name="expressive_animations_on">Pages grow into place and covers fly into them</string>
-    <string name="expressive_animations_off">Pages slide in from the side</string>
     <string name="stats">Stats</string>
     <string name="stats_empty">Play something and your listening stats will show up here</string>
     <string name="stats_total_listening">Total listening</string>

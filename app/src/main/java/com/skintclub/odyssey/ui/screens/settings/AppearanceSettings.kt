@@ -76,7 +76,6 @@ fun AppearanceSettings(
     var floatingNavigationBar by rememberPreference(FloatingNavBarKey, defaultValue = false)
     var floatingTopBar by rememberPreference(FloatingTopBarKey, defaultValue = false)
     var alternateHome by rememberPreference(AlternateHomeKey, defaultValue = false)
-    var expressiveNavAnimations by rememberPreference(ExpressiveNavAnimationsKey, defaultValue = true)
 
     Column(
         Modifier
@@ -152,20 +151,19 @@ fun AppearanceSettings(
             )
             SwitchPreference(
                 title = { Text("Alternate home page") },
-                description = "Show the club's banners and its newest episodes, podcasts, videos and comics on Home, above smaller category tiles.",
+                description = "Fill Home with big posters of what's new and rows to scroll through: episodes to continue, the club's newest content, albums for you and more.",
                 icon = { Icon(painterResource(R.drawable.home), null) },
                 checked = alternateHome,
                 onCheckedChange = { alternateHome = it },
             )
-            SwitchPreference(
-                title = { Text(stringResource(R.string.expressive_animations)) },
-                description = stringResource(
-                    if (expressiveNavAnimations) R.string.expressive_animations_on else R.string.expressive_animations_off,
-                ),
-                icon = { Icon(painterResource(R.drawable.swipe), null) },
-                checked = expressiveNavAnimations,
-                onCheckedChange = { expressiveNavAnimations = it },
-            )
+            AnimatedVisibility(visible = alternateHome) {
+                PreferenceEntry(
+                    title = { Text("Customize home") },
+                    description = "Choose what the alternate home page shows, and in what order",
+                    icon = { Icon(painterResource(R.drawable.tune), null) },
+                    onClick = { navController.navigate(HOME_LAYOUT_SETTINGS_ROUTE) },
+                )
+            }
         }
         PreferenceGroup(title = stringResource(R.string.player)) {
             PreferenceEntry(

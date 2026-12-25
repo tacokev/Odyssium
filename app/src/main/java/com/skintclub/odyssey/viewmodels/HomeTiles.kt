@@ -10,7 +10,6 @@ import com.skintclub.odyssey.club.ClubContent
 import com.skintclub.odyssey.club.isPlayableContent
 import com.skintclub.odyssey.club.ClubGrouping
 import com.skintclub.odyssey.club.ODYSSEY_COMICS_ROUTE
-import com.skintclub.odyssey.club.ODYSSEY_COMMENT_BOARD_ROUTE
 import com.skintclub.odyssey.club.ODYSSEY_VIDEOS_ROUTE
 import com.skintclub.odyssey.club.VideoShelf
 import com.skintclub.odyssey.club.videoThumbnailUrl
@@ -37,8 +36,6 @@ fun homeCategoriesFrom(
     comicSeries: List<ClubGrouping>,
     videoShelves: List<VideoShelf>,
     albumCount: Int,
-    /** The comment board needs a login to read, so it's only shown with one. */
-    isLoggedIn: Boolean,
 ): List<HomeCategory> {
     val episodeHomes = clubClient.groupingsOfType(groupings, ClubClient.EPISODE_HOME_TYPE)
     val series = clubClient.groupingsOfType(groupings, ClubClient.SERIES_TYPE)
@@ -130,16 +127,6 @@ fun homeCategoriesFrom(
                     .distinct()
                     .take(HOME_COLLAGE_COVER_COUNT),
             )
-        },
-        if (isLoggedIn) {
-            HomeCategory(
-                route = ODYSSEY_COMMENT_BOARD_ROUTE,
-                title = "Comment Board",
-                subtitle = "The Corner Booth",
-                imageUrls = emptyList(),
-            )
-        } else {
-            null
         },
     )
 }

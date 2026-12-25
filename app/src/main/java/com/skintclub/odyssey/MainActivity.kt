@@ -36,8 +36,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -181,9 +179,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.material3.MotionScheme
-import androidx.compose.animation.SharedTransitionLayout
-import com.skintclub.odyssey.ui.utils.LocalSharedTransitionScope
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.WideNavigationRailItem
@@ -206,50 +201,28 @@ private const val NAV_ANIM_MS = 300
  * shares one Material 3 Expressive "Z axis" transition: the new screen grows into place from
  * slightly smaller while fading in, and the one underneath grows a touch past full size as it
  * fades away, so the new page reads as coming forward. Going back runs it in reverse. Motion
- * uses the expressive springs rather than fixed-length tweens, so it settles naturally and
- * follows a predictive back gesture smoothly. Switching tabs and stepping through the
- * randomizer are the exceptions, handled where the NavHost picks its transitions. */
-private val navMotion = MotionScheme.expressive()
+ * uses springs, a bit quicker than the expressive scheme's own, rather than fixed-length
+ * tweens, so it settles naturally and follows a predictive back gesture smoothly. Switching
+ * tabs and stepping through the randomizer are the exceptions, handled where the NavHost picks
+ * its transitions. */
+private val navScale = spring<Float>(dampingRatio = 0.9f, stiffness = 800f)
+private val navFadeInSpec = spring<Float>(stiffness = 2400f)
+private val navFadeOutSpec = spring<Float>(stiffness = 3800f)
 
 private const val NAV_SCALE_BEHIND = 0.92f
 private const val NAV_SCALE_AHEAD = 1.04f
 
 private fun navEnter(): EnterTransition =
-    scaleIn(navMotion.defaultSpatialSpec(), initialScale = NAV_SCALE_BEHIND) + fadeIn(navMotion.defaultEffectsSpec())
+    scaleIn(navScale, initialScale = NAV_SCALE_BEHIND) + fadeIn(navFadeInSpec)
 
 private fun navExit(): ExitTransition =
-    scaleOut(navMotion.defaultSpatialSpec(), targetScale = NAV_SCALE_AHEAD) + fadeOut(navMotion.fastEffectsSpec())
+    scaleOut(navScale, targetScale = NAV_SCALE_AHEAD) + fadeOut(navFadeOutSpec)
 
 private fun navPopEnter(): EnterTransition =
-    scaleIn(navMotion.defaultSpatialSpec(), initialScale = NAV_SCALE_AHEAD) + fadeIn(navMotion.defaultEffectsSpec())
+    scaleIn(navScale, initialScale = NAV_SCALE_AHEAD) + fadeIn(navFadeInSpec)
 
 private fun navPopExit(): ExitTransition =
-    scaleOut(navMotion.defaultSpatialSpec(), targetScale = NAV_SCALE_BEHIND) + fadeOut(navMotion.fastEffectsSpec())
-
-/* The basic alternative (Settings > Appearance > "Expressive animations" off): the new screen
- * slides in a short way from the right while fading in, and going back slides it out to the
- * right while fading out. The screen underneath drifts the opposite way and fades, so the two
- * hand off. */
-private const val NAV_FADE_OUT_MS = NAV_ANIM_MS * 2 / 5
-
-private fun navSlide() = tween<IntOffset>(NAV_ANIM_MS, easing = FastOutSlowInEasing)
-
-private fun navFadeIn(): EnterTransition =
-    fadeIn(tween(NAV_ANIM_MS - NAV_FADE_OUT_MS, delayMillis = NAV_FADE_OUT_MS, easing = LinearOutSlowInEasing))
-
-private fun navFadeOut(): ExitTransition = fadeOut(tween(NAV_FADE_OUT_MS, easing = FastOutLinearInEasing))
-
-private fun navEnter(expressive: Boolean): EnterTransition =
-    if (expressive) navEnter() else slideInHorizontally(navSlide()) { it / 4 } + navFadeIn()
-
-private fun navExit(expressive: Boolean): ExitTransition =
-    if (expressive) navExit() else slideOutHorizontally(navSlide()) { -it / 8 } + navFadeOut()
-
-private fun navPopEnter(expressive: Boolean): EnterTransition =
-    if (expressive) navPopEnter() else slideInHorizontally(navSlide()) { -it / 8 } + navFadeIn()
-
-private fun navPopExit(expressive: Boolean): ExitTransition =
-    if (expressive) navPopExit() else slideOutHorizontally(navSlide()) { it / 4 } + navFadeOut()
+    scaleOut(navScale, targetScale = NAV_SCALE_BEHIND) + fadeOut(navFadeOutSpec)
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -838,63 +811,55 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        val expressiveNav by rememberPreference(ExpressiveNavAnimationsKey, defaultValue = true)
-
-                        // Lets artwork fly between screens (see Modifier.sharedArtwork). With
-                        // expressive animations off there's no scope, so covers don't fly and the
-                        // page just slides in with its cover already in place.
-                        SharedTransitionLayout(Modifier.padding(start = railWidth)) {
-                            CompositionLocalProvider(LocalSharedTransitionScope provides if (expressiveNav) this else null) {
-                                NavHost(
-                                    navController = navController,
-                                    startDestination = Screens.Home.route,
-                                    // Top-level tabs cross-fade; anything else slides in fully over the
-                                    // previous screen, which drifts back a little underneath it. Going back
-                                    // cross-fades.
-                                    enterTransition = {
-                                        if (isTabSwitch(topLevelScreens)) {
-                                            fadeIn(tween(NAV_ANIM_MS))
-                                        } else if (isRandomizerStep()) {
-                                            slideInHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { it }
-                                        } else {
-                                            navEnter(expressiveNav)
-                                        }
-                                    },
-                                    exitTransition = {
-                                        if (isTabSwitch(topLevelScreens)) {
-                                            fadeOut(tween(NAV_ANIM_MS))
-                                        } else if (isRandomizerStep()) {
-                                            slideOutHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { -it / 4 }
-                                        } else {
-                                            navExit(expressiveNav)
-                                        }
-                                    },
-                                    popEnterTransition = {
-                                        if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter(expressiveNav)
-                                    },
-                                    popExitTransition = {
-                                        if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit(expressiveNav)
-                                    },
-                                    // The back gesture would otherwise use Navigation's default preview (the
-                                    // screen shrinking), then jump to the pop transition on release.
-                                    predictivePopEnterTransition = {
-                                        if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter(expressiveNav)
-                                    },
-                                    predictivePopExitTransition = {
-                                        if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit(expressiveNav)
-                                    },
-                                    modifier =
-                                        Modifier
-                                            .nestedScroll(
-                                                if (navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }) {
-                                                    searchBarScrollBehavior.nestedScrollConnection
-                                                } else {
-                                                    topAppBarScrollBehavior.nestedScrollConnection
-                                                },
-                                            ),
-                                ) {
-                                    navigationBuilder(navController, topAppBarScrollBehavior, odysseyViewModel)
-                                }
+                        Box(Modifier.padding(start = railWidth)) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = Screens.Home.route,
+                                // Top-level tabs cross-fade, the randomizer slides from one episode to the
+                                // next, and anything else zooms and fades.
+                                enterTransition = {
+                                    if (isTabSwitch(topLevelScreens)) {
+                                        fadeIn(tween(NAV_ANIM_MS))
+                                    } else if (isRandomizerStep()) {
+                                        slideInHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { it }
+                                    } else {
+                                        navEnter()
+                                    }
+                                },
+                                exitTransition = {
+                                    if (isTabSwitch(topLevelScreens)) {
+                                        fadeOut(tween(NAV_ANIM_MS))
+                                    } else if (isRandomizerStep()) {
+                                        slideOutHorizontally(tween(NAV_ANIM_MS, easing = FastOutSlowInEasing)) { -it / 4 }
+                                    } else {
+                                        navExit()
+                                    }
+                                },
+                                popEnterTransition = {
+                                    if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter()
+                                },
+                                popExitTransition = {
+                                    if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit()
+                                },
+                                // The back gesture would otherwise use Navigation's default preview (the
+                                // screen shrinking), then jump to the pop transition on release.
+                                predictivePopEnterTransition = {
+                                    if (isTabSwitch(topLevelScreens)) fadeIn(tween(NAV_ANIM_MS)) else navPopEnter()
+                                },
+                                predictivePopExitTransition = {
+                                    if (isTabSwitch(topLevelScreens)) fadeOut(tween(NAV_ANIM_MS)) else navPopExit()
+                                },
+                                modifier =
+                                    Modifier
+                                        .nestedScroll(
+                                            if (navigationItems.fastAny { it.route == navBackStackEntry?.destination?.route }) {
+                                                searchBarScrollBehavior.nestedScrollConnection
+                                            } else {
+                                                topAppBarScrollBehavior.nestedScrollConnection
+                                            },
+                                        ),
+                            ) {
+                                navigationBuilder(navController, topAppBarScrollBehavior, odysseyViewModel)
                             }
                         }
 

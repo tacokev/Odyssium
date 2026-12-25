@@ -43,7 +43,9 @@ import com.skintclub.odyssey.club.SilentLoginResult
 import com.skintclub.odyssey.club.tryLoginSilently
 import com.skintclub.odyssey.constants.AutoLoginKey
 import com.skintclub.odyssey.constants.AlternateHomeKey
-import com.skintclub.odyssey.constants.ClubAccessTokenKey
+import com.skintclub.odyssey.playback.LocalEpisodeProgress
+import com.skintclub.odyssey.db.eventsForCurrentProfile
+import com.skintclub.odyssey.db.MusicDatabase
 import com.skintclub.odyssey.constants.ClubViewerIdKey
 import com.skintclub.odyssey.constants.LoggedOutLikesKey
 import com.skintclub.odyssey.constants.ExcludeBonusEpisodesKey
@@ -97,6 +99,7 @@ class OdysseyViewModel @Inject constructor(
     application: Application,
     private val downloadUtil: DownloadUtil,
     @PlayerCache private val playerCache: SimpleCache,
+    database: MusicDatabase,
 ) : AndroidViewModel(application) {
     private val clubClient = ClubClient(application)
 
@@ -218,6 +221,21 @@ class OdysseyViewModel @Inject constructor(
         feed.copy(newContent = listed.map { it.first }, kinds = listed.associate { (content, kind) -> content.id to kind })
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, HomeFeed())
+
+    /** The alternate Home page's other rows (see [buildHomeShelves]). Only worked out while the
+     * page is showing, but kept after, so coming back to it finds the same rows in place. */
+    val homeShelves = combine(
+        homeFeed,
+        searchIndex,
+        albums,
+        database.eventsForCurrentProfile(application),
+        combine(clubHistory, LocalEpisodeProgress.forCurrentProfile(application)) { club, local ->
+            mergeProgress(club.progress, local)
+        },
+    ) { feed, index, albums, events, progress ->
+        buildHomeShelves(feed, index, albums, events, progress)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeShelves())
 
     private val alternateHome = application.dataStore.data
         .map { it[AlternateHomeKey] == true }
@@ -1029,8 +1047,7 @@ class OdysseyViewModel @Inject constructor(
     private fun updateHomeCategories() {
         val comics = mergeComicSeries(indexedComicSeries.value, clubClient.comicSeriesFrom(_groupings.value))
         val videos = mergeBonusVideoShelves(fetchedVideoShelves.value, _groupings.value)
-        val isLoggedIn = getApplication<Application>().dataStore[ClubAccessTokenKey] != null
-        val categories = homeCategoriesFrom(clubClient, _groupings.value, comics, videos, baseAlbums.size, isLoggedIn)
+        val categories = homeCategoriesFrom(clubClient, _groupings.value, comics, videos, baseAlbums.size)
         if (categories == _homeCategories.value) return
         _homeCategories.value = categories
         prefetchHomeCovers(categories)

@@ -1,5 +1,7 @@
 package com.skintclub.odyssey.notifications
 
+import android.os.Build
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -168,14 +170,19 @@ object CommentReviewNotifier {
         }
     }
 
+    // canNotify checks the permission, which lint can't see.
+    @SuppressLint("MissingPermission")
     private fun notify(context: Context, review: PendingCommentReview, approved: Boolean) {
         if (!NewContentNotifier.canNotify(context)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Comment reviews", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "When the club approves or turns down a comment you posted"
-            },
-        )
+        // Android 7 has no channels.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Comment reviews", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "When the club approves or turns down a comment you posted"
+                },
+            )
+        }
         val open = PendingIntent.getActivity(
             context,
             review.id.hashCode(),
