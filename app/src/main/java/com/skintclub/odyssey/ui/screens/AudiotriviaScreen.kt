@@ -1143,7 +1143,8 @@ private class TriviaClipPlayer(context: Context, downloadCache: SimpleCache) {
     suspend fun load(episode: Map<String, Any>, clipMs: Long): Long? {
         player.playWhenReady = false
         player.volume = 0f
-        player.setMediaItem(odysseyEpisodeToMediaItem(appContext, episode))
+        // The radio version could make the clip an ad.
+        player.setMediaItem(odysseyEpisodeToMediaItem(appContext, episode, allowRadioVersion = false))
         player.prepare()
         if (!player.awaitReady()) {
             player.stop()

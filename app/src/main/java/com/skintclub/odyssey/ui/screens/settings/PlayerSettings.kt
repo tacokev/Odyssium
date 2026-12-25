@@ -46,6 +46,7 @@ import com.skintclub.odyssey.constants.BluetoothRewindSecondsKey
 import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.AutoSkipNextOnErrorKey
 import com.skintclub.odyssey.constants.PersistentQueueKey
+import com.skintclub.odyssey.constants.RadioModeKey
 import com.skintclub.odyssey.constants.SkipAdsKey
 import com.skintclub.odyssey.constants.SkipSilenceKey
 import com.skintclub.odyssey.constants.StopMusicOnTaskClearKey
@@ -69,6 +70,7 @@ fun PlayerSettings(
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
     val (skipAds, onSkipAdsChange) = rememberPreference(SkipAdsKey, defaultValue = false)
+    val (radioMode, onRadioModeChange) = rememberPreference(RadioModeKey, defaultValue = false)
     val (audioNormalization, onAudioNormalizationChange) = rememberPreference(AudioNormalizationKey, defaultValue = true)
     val (autoSkipNextOnError, onAutoSkipNextOnErrorChange) = rememberPreference(AutoSkipNextOnErrorKey, defaultValue = false)
     val (bluetoothSeek, onBluetoothSeekChange) = rememberPreference(BluetoothSeekButtonsKey, defaultValue = false)
@@ -133,9 +135,16 @@ fun PlayerSettings(
             SwitchPreference(
                 title = { Text(stringResource(R.string.skip_ads)) },
                 description = stringResource(R.string.skip_ads_desc),
-                icon = { Icon(painterResource(R.drawable.radio), null) },
+                icon = { Icon(painterResource(R.drawable.skip_next), null) },
                 checked = skipAds,
                 onCheckedChange = onSkipAdsChange,
+            )
+            SwitchPreference(
+                title = { Text(stringResource(R.string.radio_mode)) },
+                description = stringResource(R.string.radio_mode_desc),
+                icon = { Icon(painterResource(R.drawable.radio), null) },
+                checked = radioMode,
+                onCheckedChange = onRadioModeChange,
             )
             SwitchPreference(
                 title = { Text(stringResource(R.string.audio_normalization)) },

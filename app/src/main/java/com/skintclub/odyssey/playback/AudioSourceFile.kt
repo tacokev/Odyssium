@@ -47,9 +47,9 @@ private fun Cache.isComplete(key: String): Boolean {
     return length != C.LENGTH_UNSET.toLong() && isCached(key, 0, length)
 }
 
-/** Whether all of [key]'s audio is in one of the player's two caches. */
-fun isFullyCached(key: String, downloadCache: Cache, playerCache: Cache): Boolean =
-    runCatching { downloadCache.isComplete(key) || playerCache.isComplete(key) }.getOrDefault(false)
+/** Whether all of [key]'s audio is in one of [caches]. */
+fun isFullyCached(key: String, vararg caches: Cache): Boolean =
+    runCatching { caches.any { it.isComplete(key) } }.getOrDefault(false)
 
 /** The name of the one file [key]'s audio is played from, given the player's two caches, or null
  * if that isn't known for certain. */
@@ -83,9 +83,11 @@ fun copyingSourceFile(downloadCache: Cache, playerCache: Cache, upstream: DataSo
     DataSource.Factory {
         object : HookedDataSource(upstream.createDataSource()) {
             private var key: String? = null
+            private var playerKey: String? = null
 
             override fun onOpened(dataSpec: DataSpec) {
                 key = dataSpec.key
+                playerKey = dataSpec.key?.let { playerCacheKey(dataSpec.uri, it) }
                 copy()
             }
 
@@ -96,7 +98,8 @@ fun copyingSourceFile(downloadCache: Cache, playerCache: Cache, upstream: DataSo
             }
 
             private fun copy() {
-                key?.let { downloadCache.recordSourceFile(it, playerCache.recordedSourceFile(it)) }
+                val playerKey = playerKey ?: return
+                key?.let { downloadCache.recordSourceFile(it, playerCache.recordedSourceFile(playerKey)) }
             }
         }
     }

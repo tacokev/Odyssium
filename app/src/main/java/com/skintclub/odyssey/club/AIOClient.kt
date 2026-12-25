@@ -12,6 +12,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
+/** The website has no radio audio to play for an episode. */
+class NoRadioVersionException(contentId: String) : IOException("$contentId isn't free to listen to right now")
+
 /** One of the radio episodes [AIOClient.fetchAiredRadio] lists. */
 data class RadioEpisode(
     val id: String = "",
@@ -131,7 +134,7 @@ object AIOClient {
             .build()
         val downloadUrl = gson.fromJson(get(url.toString()), ContentResponse::class.java)?.downloadUrl
             ?.takeIf { it.isNotBlank() }
-            ?: throw IOException("$contentId isn't free to listen to right now")
+            ?: throw NoRadioVersionException(contentId)
         downloadUrls[contentId] = downloadUrl to System.currentTimeMillis()
         return downloadUrl
     }

@@ -45,6 +45,9 @@ class RadioAdsStore(private val context: Context) {
     /** The timestamps, by content id. */
     suspend fun radioAds(): Map<String, RadioAds> = withContext(Dispatchers.IO) { timestamps.read() }
 
+    /** Every episode with a radio version, whether or not it has ads. */
+    fun contentIds(): Set<String> = timestamps.read().keys
+
     /**
      * For each of [contentId]'s [ads], in the same order, the places it's known to have been, or
      * null if there are no fingerprints. The first is where it is in [ads], and any others are

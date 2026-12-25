@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
+import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_MODE_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_URI_SCHEME
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -50,8 +51,9 @@ class AdSkipper(
             restart()
         }
 
-    /** The ads known so far in the audio of [mediaId] that came from [sourceFile] (null if unknown). */
-    private class Plan(val mediaId: String, val sourceFile: String?) {
+    /** The ads known so far in the audio of [mediaId], played from [cacheKey], that came from
+     * [sourceFile] (null if unknown). */
+    private class Plan(val mediaId: String, val cacheKey: String, val sourceFile: String?) {
         var ads = emptyList<RadioAds.Ad>()
     }
 
@@ -88,8 +90,9 @@ class AdSkipper(
         val item = player.currentMediaItem ?: return
         if (!enabled || player.playbackState != Player.STATE_READY || !item.mayBeRadio()) return
         val radio = radioAds[item.mediaId]?.takeIf { it.ads.isNotEmpty() } ?: return
-        val sourceFile = playingSourceFile(item.mediaId, downloadCache, playerCache)
-        val plan = Plan(item.mediaId, sourceFile)
+        val cacheKey = playingCacheKey(item.localConfiguration?.uri, item.mediaId, downloadCache)
+        val sourceFile = playingSourceFile(cacheKey, downloadCache, playerCache)
+        val plan = Plan(item.mediaId, cacheKey, sourceFile)
         this.plan = plan
         if (sourceFile == radio.airing && abs(player.duration - radio.durationMs) <= DURATION_TOLERANCE_MS) {
             plan.ads = radio.ads
@@ -110,9 +113,9 @@ class AdSkipper(
             val places = store.places(plan.mediaId, radio) ?: return
             finder.find(
                 uri = item.localConfiguration!!.uri,
-                cacheKey = plan.mediaId,
+                cacheKey = plan.cacheKey,
                 ads = places,
-                searchAll = isFullyCached(plan.mediaId, downloadCache, playerCache),
+                searchAll = isFullyCached(plan.cacheKey, downloadCache, playerCache),
             ) { ad ->
                 withContext(Dispatchers.Main) {
                     plan.ads += ad
@@ -120,7 +123,7 @@ class AdSkipper(
                 }
             }
             plan.sourceFile
-                ?.takeIf { it == playingSourceFile(plan.mediaId, downloadCache, playerCache) }
+                ?.takeIf { it == playingSourceFile(plan.cacheKey, downloadCache, playerCache) }
                 ?.let { store.saveFoundAds(plan.mediaId, it, plan.ads) }
         } catch (e: CancellationException) {
             throw e
@@ -149,7 +152,7 @@ class AdSkipper(
         if (this.plan !== plan || player.currentMediaItem?.mediaId != plan.mediaId) return
         if (!ad.isPlaying()) return
         // Audio from another file may have been added since.
-        val playing = playingSourceFile(plan.mediaId, downloadCache, playerCache)
+        val playing = playingSourceFile(plan.cacheKey, downloadCache, playerCache)
         if (playing != plan.sourceFile) {
             Timber.i("Checking the ads in ${plan.mediaId} again: now playing $playing, not ${plan.sourceFile}")
             restart()
@@ -168,7 +171,8 @@ class AdSkipper(
         player.seekTo(if (duration == C.TIME_UNSET) ad.endMs else ad.endMs.coerceAtMost(duration))
     }
 
-    private fun MediaItem.isRadio() = localConfiguration?.uri?.scheme == ODYSSEY_RADIO_URI_SCHEME
+    private fun MediaItem.isRadio() =
+        localConfiguration?.uri?.scheme.let { it == ODYSSEY_RADIO_URI_SCHEME || it == ODYSSEY_RADIO_MODE_URI_SCHEME }
 
     /** False for what's certainly the club version or a promo clip. A queue restored after a
      * restart has only the bare content id, whichever it was (see

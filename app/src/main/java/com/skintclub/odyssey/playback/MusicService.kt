@@ -54,6 +54,7 @@ import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.*
 import android.net.Uri
 import com.skintclub.odyssey.playback.queues.chosenArtwork
+import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_MODE_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.EXTRA_EPISODE_ARTWORK
 import com.skintclub.odyssey.playback.queues.EXTRA_ALBUM_ARTWORK
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandSeekBack
@@ -355,7 +356,7 @@ class MusicService :
                     queue =
                         ListQueue(
                             title = queue.title,
-                            items = queue.items.map { it.toMediaItem() },
+                            items = queue.items.map { it.toMediaItem().followingRadioMode(this) },
                             startIndex = queue.mediaItemIndex,
                             position = queue.position,
                         ),
@@ -463,7 +464,7 @@ class MusicService :
         queueTitle = null
         player.shuffleModeEnabled = false
         if (queue.preloadItem != null) {
-            player.setMediaItem(queue.preloadItem!!.toMediaItem())
+            player.setMediaItem(queue.preloadItem!!.toMediaItem().followingRadioMode(this))
             player.prepare()
             player.playWhenReady = playWhenReady
         }
@@ -504,12 +505,12 @@ class MusicService :
     }
 
     fun playNext(items: List<MediaItem>) {
-        player.addMediaItems(if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1, items)
+        player.addMediaItems(if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1, items.map { it.followingRadioMode(this) })
         player.prepare()
     }
 
     fun addToQueue(items: List<MediaItem>) {
-        player.addMediaItems(items)
+        player.addMediaItems(items.map { it.followingRadioMode(this) })
         player.prepare()
     }
 
@@ -835,7 +836,12 @@ class MusicService :
 
     private fun createDataSourceFactory(): DataSource.Factory {
         return ResolvingDataSource.Factory(createCacheDataSource()) { spec ->
-            val dataSpec = resolveOdysseyDataSpec(clubClient, spec)
+            val keyed = withPlayingCacheKey(spec, downloadCache)
+            // A radio version that's all here needs no URL, so it also plays offline.
+            if (keyed.uri.scheme == ODYSSEY_RADIO_MODE_URI_SCHEME && isFullyCached(keyed.key!!, downloadCache, playerCache)) {
+                return@Factory keyed
+            }
+            val dataSpec = resolveOdysseyDataSpec(clubClient, keyed)
             Timber.d("MusicService: DataSpec URI: ${dataSpec.uri}")
             dataSpec
         }
