@@ -58,7 +58,8 @@ fun playingSourceFile(key: String, downloadCache: Cache, playerCache: Cache): St
         // A finished download is all that's read; otherwise both caches can be.
         val caches = if (downloadCache.isComplete(key)) listOf(downloadCache) else listOf(downloadCache, playerCache)
         caches
-            .filter { it.getCachedSpans(key).isNotEmpty() }
+            // While the first part is still being streamed it's recorded, but not in the cache yet.
+            .filter { it.getCachedSpans(key).isNotEmpty() || it.recordedSourceFile(key) != null }
             .map { it.recordedSourceFile(key) }
             .distinct()
             .singleOrNull()

@@ -147,13 +147,22 @@ class AdSkipper(
     private fun skip(plan: Plan, ad: RadioAds.Ad) {
         // The user may have moved on while the message was on its way.
         if (this.plan !== plan || player.currentMediaItem?.mediaId != plan.mediaId) return
-        if (player.currentPosition !in ad.startMs - POSITION_TOLERANCE_MS until ad.endMs) return
+        if (!ad.isPlaying()) return
         // Audio from another file may have been added since.
         val playing = playingSourceFile(plan.mediaId, downloadCache, playerCache)
         if (playing != plan.sourceFile) {
-            Timber.i("Not skipping an ad in ${plan.mediaId}: now playing $playing, not ${plan.sourceFile}")
+            Timber.i("Checking the ads in ${plan.mediaId} again: now playing $playing, not ${plan.sourceFile}")
+            restart()
+            val now = this.plan ?: return
+            now.ads.firstOrNull { it.isPlaying() }?.let { seekPast(now, it) }
             return
         }
+        seekPast(plan, ad)
+    }
+
+    private fun RadioAds.Ad.isPlaying() = player.currentPosition in startMs - POSITION_TOLERANCE_MS until endMs
+
+    private fun seekPast(plan: Plan, ad: RadioAds.Ad) {
         Timber.i("Skipping an ad in ${plan.mediaId}: ${ad.startMs} to ${ad.endMs} ms")
         val duration = player.duration
         player.seekTo(if (duration == C.TIME_UNSET) ad.endMs else ad.endMs.coerceAtMost(duration))
