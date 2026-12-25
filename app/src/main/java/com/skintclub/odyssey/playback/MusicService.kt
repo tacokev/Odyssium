@@ -85,6 +85,7 @@ import com.skintclub.odyssey.utils.get
 import com.skintclub.odyssey.utils.reportException
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -165,6 +166,9 @@ class MusicService :
 
     private lateinit var episodeProgressSync: EpisodeProgressSync
 
+    private val radioAdsStore by lazy { RadioAdsStore(this) }
+    private lateinit var adSkipper: AdSkipper
+
     @Inject
     @PlayerCache
     lateinit var playerCache: SimpleCache
@@ -215,6 +219,8 @@ class MusicService :
                     addListener(this@MusicService)
                     sleepTimer = SleepTimer(scope, this)
                     addListener(sleepTimer)
+                    adSkipper = AdSkipper(this, downloadCache, playerCache, createDataSourceFactory(), radioAdsStore)
+                    addListener(adSkipper)
                     addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
                 }
         episodeProgressSync = EpisodeProgressSync(this, player, clubClient) { scope }
@@ -283,6 +289,22 @@ class MusicService :
             .distinctUntilChanged()
             .collectLatest(scope) {
                 player.skipSilenceEnabled = it
+            }
+
+        dataStore.data
+            .map { it[SkipAdsKey] ?: false }
+            .distinctUntilChanged()
+            .collectLatest(scope) { enabled ->
+                adSkipper.enabled = enabled
+                if (!enabled) return@collectLatest
+                try {
+                    adSkipper.radioAds = radioAdsStore.radioAds()
+                    if (radioAdsStore.update()) adSkipper.radioAds = radioAdsStore.radioAds()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Couldn't update the radio ad timestamps")
+                }
             }
 
         DiscordRpc.init(this)
@@ -790,14 +812,17 @@ class MusicService :
                     .Factory()
                     .setCache(playerCache)
                     .setUpstreamDataSourceFactory(
-                        odysseyNetworkDataSource(
-                            DefaultDataSource.Factory(
-                                this,
-                                OkHttpDataSource.Factory(
-                                    OkHttpClient
-                                        .Builder()
-                                        .build(),
-                                ).setUserAgent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"),
+                        recordingSourceFile(
+                            playerCache,
+                            odysseyNetworkDataSource(
+                                DefaultDataSource.Factory(
+                                    this,
+                                    OkHttpDataSource.Factory(
+                                        OkHttpClient
+                                            .Builder()
+                                            .build(),
+                                    ).setUserAgent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"),
+                                ),
                             ),
                         ),
                     ),
@@ -895,6 +920,7 @@ class MusicService :
         mediaSession.release()
         player.removeListener(this)
         player.removeListener(sleepTimer)
+        adSkipper.release()
         player.release()
         super.onDestroy()
     }

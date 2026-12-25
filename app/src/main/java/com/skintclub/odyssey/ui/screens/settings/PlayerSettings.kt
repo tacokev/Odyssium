@@ -46,6 +46,7 @@ import com.skintclub.odyssey.constants.BluetoothRewindSecondsKey
 import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.AutoSkipNextOnErrorKey
 import com.skintclub.odyssey.constants.PersistentQueueKey
+import com.skintclub.odyssey.constants.SkipAdsKey
 import com.skintclub.odyssey.constants.SkipSilenceKey
 import com.skintclub.odyssey.constants.StopMusicOnTaskClearKey
 import com.skintclub.odyssey.ui.component.EnumListPreference
@@ -67,6 +68,7 @@ fun PlayerSettings(
     val (showEpisodeNumber, onShowEpisodeNumberChange) = rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
+    val (skipAds, onSkipAdsChange) = rememberPreference(SkipAdsKey, defaultValue = false)
     val (audioNormalization, onAudioNormalizationChange) = rememberPreference(AudioNormalizationKey, defaultValue = true)
     val (autoSkipNextOnError, onAutoSkipNextOnErrorChange) = rememberPreference(AutoSkipNextOnErrorKey, defaultValue = false)
     val (bluetoothSeek, onBluetoothSeekChange) = rememberPreference(BluetoothSeekButtonsKey, defaultValue = false)
@@ -127,6 +129,13 @@ fun PlayerSettings(
                 icon = { Icon(painterResource(R.drawable.fast_forward), null) },
                 checked = skipSilence,
                 onCheckedChange = onSkipSilenceChange,
+            )
+            SwitchPreference(
+                title = { Text(stringResource(R.string.skip_ads)) },
+                description = stringResource(R.string.skip_ads_desc),
+                icon = { Icon(painterResource(R.drawable.radio), null) },
+                checked = skipAds,
+                onCheckedChange = onSkipAdsChange,
             )
             SwitchPreference(
                 title = { Text(stringResource(R.string.audio_normalization)) },

@@ -87,6 +87,9 @@ enum class AudioQuality {
 
 val PersistentQueueKey = booleanPreferencesKey("persistentQueue")
 val SkipSilenceKey = booleanPreferencesKey("skipSilence")
+
+/** Skip the ads in free radio episodes (see [com.skintclub.odyssey.playback.AdSkipper]). */
+val SkipAdsKey = booleanPreferencesKey("skipAds")
 val AudioNormalizationKey = booleanPreferencesKey("audioNormalization")
 val AutoSkipNextOnErrorKey = booleanPreferencesKey("autoSkipNextOnError")
 val StopMusicOnTaskClearKey = booleanPreferencesKey("stopMusicOnTaskClear")
