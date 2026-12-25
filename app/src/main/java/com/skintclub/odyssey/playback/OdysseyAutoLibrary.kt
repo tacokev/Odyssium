@@ -9,7 +9,9 @@ import com.skintclub.odyssey.club.LocalPlaylistStore
 import com.skintclub.odyssey.club.OdysseyLiveLibrary
 import com.skintclub.odyssey.club.withLocalPlaylists
 import com.skintclub.odyssey.constants.ClubViewerIdKey
+import com.skintclub.odyssey.constants.ClubAccessTokenKey
 import com.skintclub.odyssey.constants.ExcludeBonusEpisodesKey
+import com.skintclub.odyssey.constants.RadioModeKey
 import com.skintclub.odyssey.constants.ExcludeSubsequentPartsKey
 import com.skintclub.odyssey.playback.queues.isBonusEpisode
 import com.skintclub.odyssey.playback.queues.isSubsequentPart
@@ -71,17 +73,24 @@ class OdysseyAutoLibrary(
         clubClient.playlistEpisodesFrom(groupings(), playlistId)
 
     /** A random episode, following the randomizer's bonus and later-part settings, queued with
-     * the rest of its album so a multi-part story carries on. */
+     * the rest of its album so a multi-part story carries on. Logged out in Radio Mode, it's one
+     * that plays in full. */
     suspend fun random(): AutoPlayable? {
         val prefs = context.dataStore.data.first()
         val excludeBonus = prefs[ExcludeBonusEpisodesKey] ?: true
         val excludeLaterParts = prefs[ExcludeSubsequentPartsKey] ?: true
+        val playableIds = loggedOutEpisodeIds(
+            context,
+            loggedIn = prefs[ClubAccessTokenKey] != null,
+            radioMode = prefs[RadioModeKey] ?: false,
+        )?.ifEmpty { null }
         val albums = albums()
         val (album, index) = albums
             .flatMap { album -> album.episodes.indices.map { album to it } }
             .filter { (album, index) ->
                 val episode = album.episodes[index]
-                !(excludeBonus && isBonusEpisode(episode)) && !(excludeLaterParts && isSubsequentPart(episode))
+                !(excludeBonus && isBonusEpisode(episode)) && !(excludeLaterParts && isSubsequentPart(episode)) &&
+                    (playableIds == null || (episode["id"] as? String) in playableIds)
             }
             .randomOrNull() ?: return null
         return AutoPlayable(album.name, album.episodes, index)

@@ -28,11 +28,20 @@ import com.skintclub.odyssey.utils.get
 private var radioEpisodeIds: Set<String>? = null
 
 /** Whether Radio Mode is on and [contentId] has a radio version. */
-fun playsRadioVersion(context: Context, contentId: String): Boolean {
-    if (!context.dataStore.get(RadioModeKey, false)) return false
-    val ids = radioEpisodeIds ?: RadioAdsStore(context.applicationContext).contentIds().also { radioEpisodeIds = it }
-    return contentId in ids
-}
+fun playsRadioVersion(context: Context, contentId: String): Boolean =
+    context.dataStore.get(RadioModeKey, false) && contentId in radioEpisodeIds(context)
+
+private fun radioEpisodeIds(context: Context): Set<String> =
+    radioEpisodeIds ?: RadioAdsStore(context.applicationContext).contentIds().also { radioEpisodeIds = it }
+
+/** The ids of the club's episodes that play in full while logged out: the ones with a radio
+ * version, in Radio Mode. Null while logged in, when they all do. */
+fun loggedOutEpisodeIds(context: Context, loggedIn: Boolean, radioMode: Boolean): Set<String>? =
+    when {
+        loggedIn -> null
+        radioMode -> radioEpisodeIds(context)
+        else -> emptySet()
+    }
 
 /** An item with only a bare content id, as in a queue restored after a restart, following Radio
  * Mode like a newly queued one does. */

@@ -910,9 +910,9 @@ class MainActivity : ComponentActivity() {
                         val randomizerPlayOnPress by rememberPreference(RandomizerPlayOnPressKey, defaultValue = false)
                         val randomizerNonRepeating by rememberPreference(RandomizerNonRepeatingKey, defaultValue = true)
                         var randomizerDiceFace by remember { mutableStateOf((1..6).random()) }
-                        // Logged out there's nothing for it to pick from (Home is the free radio).
-                        val canRandomize by remember { ClubClient(this@MainActivity).isLoggedInFlow() }
-                            .collectAsState(initial = true)
+                        // Logged out there's only something for it to pick from in Radio Mode.
+                        val loggedOutEpisodeIds by odysseyViewModel.loggedOutEpisodeIds.collectAsState()
+                        val canRandomize = loggedOutEpisodeIds?.isEmpty() != true
 
                         val fabBottom = with(LocalDensity.current) {
                             playerAwareWindowInsets.getBottom(this).toDp()

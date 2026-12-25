@@ -46,7 +46,91 @@ class AdFinder(private val dataSourceFactory: DataSource.Factory) {
         ads: List<List<AdPlace>>,
         searchAll: Boolean,
         onFound: suspend (RadioAds.Ad) -> Unit,
-    ) = withContext(Dispatchers.IO) {
+    ) = withAudio(uri, cacheKey) { extractor, source, format ->
+        /** Looks around [expected] for the ad that was in [place]. */
+        suspend fun findAt(place: AdPlace, expected: Long): RadioAds.Ad? {
+            suspend fun look(fromMs: Long, toMs: Long, fingerprint: IntArray, nearMs: Long) =
+                extractor.fingerprint(source, format, fromMs, toMs).find(fingerprint, place.step, nearMs)
+
+            // Ads have mostly stayed where they were, and as long, so that's tried first.
+            val startMs = (
+                look(expected - BEFORE_MS - NEAR_MS, expected + NEAR_MS, place.before, expected - BEFORE_MS)
+                    ?: look(expected - BEFORE_MS - MARGIN_MS, expected + MARGIN_MS, place.before, expected - BEFORE_MS)
+            )?.plus(BEFORE_MS) ?: return null
+            val sameEnd = startMs + place.ad.endMs - place.ad.startMs
+            var endMs = look(sameEnd + GAP_MS - NEAR_MS, sameEnd + BEFORE_MS + NEAR_MS, place.after, sameEnd + GAP_MS)
+            var from: Long = startMs
+            // The first match, as there's no story before it to resemble.
+            while (endMs == null && from < startMs + MAX_AD_MS) {
+                endMs = look(from, from + CHUNK_MS + BEFORE_MS, place.after, from)
+                from += CHUNK_MS
+            }
+            return endMs?.let { RadioAds.Ad(startMs, it - GAP_MS) }
+        }
+
+        /** [edgeMs], moved by what [shift] says for the audio around it. */
+        suspend fun moved(edgeMs: Long, shift: (FloatArray, Int) -> Int): Long {
+            val audio = mutableListOf<FloatArray>()
+            var rate = 0
+            val startMs = extractor.decode(source, format, edgeMs - EDGE_MS, edgeMs + EDGE_MS) { mono, sampleRate ->
+                audio += mono
+                rate = sampleRate
+            }
+            if (audio.isEmpty()) return edgeMs
+            val levels = audioLevels(audio.reduce(FloatArray::plus), rate)
+            return (edgeMs + shift(levels, ((edgeMs - startMs) / LEVEL_STEP_MS).roundToInt())).coerceAtLeast(0)
+        }
+
+        suspend fun report(ad: RadioAds.Ad) {
+            if (ad.endMs - ad.startMs !in MIN_AD_MS..MAX_AD_MS) return
+            val skip = RadioAds.Ad(moved(ad.startMs, ::adStartShift), moved(ad.endMs, ::adEndShift))
+            Timber.i("Moved $ad into the silence around it: $skip")
+            onFound(skip)
+        }
+
+        // How much later the story is than in the airing with timestamps, from the ads so far.
+        var shift = 0L
+        val missing = mutableListOf<List<AdPlace>>()
+        ads.forEach { places ->
+            val found = places.withIndex().firstNotNullOfOrNull { (index, place) ->
+                // Any after the first are from other airings, which the shift isn't for.
+                val found = findAt(place, if (index == 0) place.ad.startMs + shift else place.ad.startMs)
+                Timber.i("Ad at ${place.ad} in another airing: found $found in $cacheKey")
+                if (found != null && index == 0) shift = found.endMs - place.ad.endMs
+                found
+            }
+            if (found == null) missing += places else report(found)
+        }
+        if (searchAll && missing.isNotEmpty()) {
+            val episode = extractor.fingerprint(source, format, 0, Long.MAX_VALUE)
+            missing.forEach { places ->
+                val found = places.firstNotNullOfOrNull { place ->
+                    val startMs = episode.find(place.before, place.step, place.ad.startMs - BEFORE_MS)?.plus(BEFORE_MS)
+                        ?: return@firstNotNullOfOrNull null
+                    val endMs = episode.from(startMs).find(place.after, place.step, startMs)?.minus(GAP_MS)
+                        ?: return@firstNotNullOfOrNull null
+                    RadioAds.Ad(startMs, endMs)
+                }
+                Timber.i("Searched all of $cacheKey: found $found")
+                if (found != null) report(found)
+            }
+        }
+    }
+
+    /** Whether the story before the ad in [place] is at the same time in this audio, so nothing's
+     * been added or taken out before it. Much quicker than finding the ad itself. */
+    suspend fun startsInPlace(uri: Uri, cacheKey: String, place: AdPlace): Boolean =
+        withAudio(uri, cacheKey) { extractor, source, format ->
+            val expected = place.ad.startMs - BEFORE_MS
+            extractor.fingerprint(source, format, expected - NEAR_MS, place.ad.startMs + NEAR_MS)
+                .find(place.before, place.step, expected) != null
+        }
+
+    private suspend fun <T> withAudio(
+        uri: Uri,
+        cacheKey: String,
+        block: suspend (MediaExtractor, ExtractorSource, MediaFormat) -> T,
+    ): T = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         val source = ExtractorSource(dataSourceFactory, uri, cacheKey)
         try {
@@ -55,75 +139,7 @@ class AdFinder(private val dataSourceFactory: DataSource.Factory) {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: throw IOException("No audio in $uri")
             extractor.selectTrack(track)
-            val format = extractor.getTrackFormat(track)
-            /** Looks around [expected] for the ad that was in [place]. */
-            suspend fun findAt(place: AdPlace, expected: Long): RadioAds.Ad? {
-                suspend fun look(fromMs: Long, toMs: Long, fingerprint: IntArray, nearMs: Long) =
-                    extractor.fingerprint(source, format, fromMs, toMs).find(fingerprint, place.step, nearMs)
-
-                // Ads have mostly stayed where they were, and as long, so that's tried first.
-                val startMs = (
-                    look(expected - BEFORE_MS - NEAR_MS, expected + NEAR_MS, place.before, expected - BEFORE_MS)
-                        ?: look(expected - BEFORE_MS - MARGIN_MS, expected + MARGIN_MS, place.before, expected - BEFORE_MS)
-                )?.plus(BEFORE_MS) ?: return null
-                val sameEnd = startMs + place.ad.endMs - place.ad.startMs
-                var endMs = look(sameEnd + GAP_MS - NEAR_MS, sameEnd + BEFORE_MS + NEAR_MS, place.after, sameEnd + GAP_MS)
-                var from: Long = startMs
-                // The first match, as there's no story before it to resemble.
-                while (endMs == null && from < startMs + MAX_AD_MS) {
-                    endMs = look(from, from + CHUNK_MS + BEFORE_MS, place.after, from)
-                    from += CHUNK_MS
-                }
-                return endMs?.let { RadioAds.Ad(startMs, it - GAP_MS) }
-            }
-
-            /** [edgeMs], moved by what [shift] says for the audio around it. */
-            suspend fun moved(edgeMs: Long, shift: (FloatArray, Int) -> Int): Long {
-                val audio = mutableListOf<FloatArray>()
-                var rate = 0
-                val startMs = extractor.decode(source, format, edgeMs - EDGE_MS, edgeMs + EDGE_MS) { mono, sampleRate ->
-                    audio += mono
-                    rate = sampleRate
-                }
-                if (audio.isEmpty()) return edgeMs
-                val levels = audioLevels(audio.reduce(FloatArray::plus), rate)
-                return (edgeMs + shift(levels, ((edgeMs - startMs) / LEVEL_STEP_MS).roundToInt())).coerceAtLeast(0)
-            }
-
-            suspend fun report(ad: RadioAds.Ad) {
-                if (ad.endMs - ad.startMs !in MIN_AD_MS..MAX_AD_MS) return
-                val skip = RadioAds.Ad(moved(ad.startMs, ::adStartShift), moved(ad.endMs, ::adEndShift))
-                Timber.i("Moved $ad into the silence around it: $skip")
-                onFound(skip)
-            }
-
-            // How much later the story is than in the airing with timestamps, from the ads so far.
-            var shift = 0L
-            val missing = mutableListOf<List<AdPlace>>()
-            ads.forEach { places ->
-                val found = places.withIndex().firstNotNullOfOrNull { (index, place) ->
-                    // Any after the first are from other airings, which the shift isn't for.
-                    val found = findAt(place, if (index == 0) place.ad.startMs + shift else place.ad.startMs)
-                    Timber.i("Ad at ${place.ad} in another airing: found $found in $cacheKey")
-                    if (found != null && index == 0) shift = found.endMs - place.ad.endMs
-                    found
-                }
-                if (found == null) missing += places else report(found)
-            }
-            if (searchAll && missing.isNotEmpty()) {
-                val episode = extractor.fingerprint(source, format, 0, Long.MAX_VALUE)
-                missing.forEach { places ->
-                    val found = places.firstNotNullOfOrNull { place ->
-                        val startMs = episode.find(place.before, place.step, place.ad.startMs - BEFORE_MS)?.plus(BEFORE_MS)
-                            ?: return@firstNotNullOfOrNull null
-                        val endMs = episode.from(startMs).find(place.after, place.step, startMs)?.minus(GAP_MS)
-                            ?: return@firstNotNullOfOrNull null
-                        RadioAds.Ad(startMs, endMs)
-                    }
-                    Timber.i("Searched all of $cacheKey: found $found")
-                    if (found != null) report(found)
-                }
-            }
+            block(extractor, source, extractor.getTrackFormat(track))
         } finally {
             extractor.release()
             source.close()

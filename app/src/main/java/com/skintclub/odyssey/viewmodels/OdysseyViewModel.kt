@@ -49,12 +49,14 @@ import com.skintclub.odyssey.constants.LoggedOutLikesKey
 import com.skintclub.odyssey.constants.ExcludeBonusEpisodesKey
 import com.skintclub.odyssey.constants.ExcludeSubsequentPartsKey
 import com.skintclub.odyssey.constants.OdysseySortReversedKey
+import com.skintclub.odyssey.constants.RadioModeKey
 import com.skintclub.odyssey.constants.RandomizerListMode
 import com.skintclub.odyssey.constants.RandomizerListModeKey
 import com.skintclub.odyssey.constants.RandomizerPlaylistIdKey
 import com.skintclub.odyssey.constants.SyncPlaylistsToClubKey
 import com.skintclub.odyssey.extensions.toEnum
 import com.skintclub.odyssey.di.PlayerCache
+import com.skintclub.odyssey.playback.loggedOutEpisodeIds
 import com.skintclub.odyssey.playback.DownloadUtil
 import com.skintclub.odyssey.playback.ExoDownloadService
 import com.skintclub.odyssey.playback.queues.isBonusEpisode
@@ -126,6 +128,16 @@ class OdysseyViewModel @Inject constructor(
         .map { it[ClubViewerIdKey] }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, application.dataStore[ClubViewerIdKey])
+
+    /** See [com.skintclub.odyssey.playback.loggedOutEpisodeIds]. */
+    val loggedOutEpisodeIds = combine(
+        ClubClient(application).isLoggedInFlow(),
+        application.dataStore.data.map { it[RadioModeKey] ?: false },
+        ::Pair,
+    ).distinctUntilChanged()
+        .map { (loggedIn, radioMode) -> loggedOutEpisodeIds(application, loggedIn, radioMode) }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** The club's groupings plus the local playlists (see [LocalPlaylistStore]) as "Playlist"
      * groupings of their own. Besides letting [pickRandomEpisode] look up a selected
@@ -491,6 +503,7 @@ class OdysseyViewModel @Inject constructor(
         val excludeSubsequentParts: Boolean,
         val listMode: RandomizerListMode,
         val playlistId: String?,
+        val playableIds: Set<String>?,
     )
 
     /** The shuffled, not-yet-served pool backing "Non-Repeating Randomizer": every eligible
@@ -505,6 +518,7 @@ class OdysseyViewModel @Inject constructor(
         excludeSubsequentParts: Boolean,
         listMode: RandomizerListMode,
         listEpisodeIds: Set<String>?,
+        playableIds: Set<String>?,
     ): Boolean {
         val passesBonus = !excludeBonusEpisodes || !isBonusEpisode(episode)
         val passesParts = !excludeSubsequentParts || !isSubsequentPart(episode)
@@ -513,13 +527,15 @@ class OdysseyViewModel @Inject constructor(
             listMode == RandomizerListMode.WHITELIST -> (episode["id"] as? String) in listEpisodeIds
             else -> (episode["id"] as? String) !in listEpisodeIds
         }
-        return passesBonus && passesParts && passesList
+        val isPlayable = playableIds == null || (episode["id"] as? String) in playableIds
+        return passesBonus && passesParts && passesList && isPlayable
     }
 
     /** Picks an eligible episode per the randomizer settings. Returns the album name and an
      * index into that album's full, unfiltered episode list, so bonus episodes stay visible
      * when browsing even when the randomizer setting excludes them from being picked. Null
-     * if nothing is eligible.
+     * if nothing is eligible. Logged out, only episodes that play in full are (see
+     * [loggedOutEpisodeIds]).
      *
      * [listMode]/[playlistId] apply on top of the other filters: BLACKLIST excludes the
      * playlist's episodes from being picked, WHITELIST restricts picks to only that
@@ -543,11 +559,12 @@ class OdysseyViewModel @Inject constructor(
         } else {
             null
         }
+        val playableIds = loggedOutEpisodeIds.value
 
         if (!nonRepeating) {
             val eligibleAlbums = _albums.value.mapNotNull { album ->
                 val eligibleIndices = album.episodes.indices.filter { index ->
-                    isEligibleEpisode(album.episodes[index], excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds)
+                    isEligibleEpisode(album.episodes[index], excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds, playableIds)
                 }
                 eligibleIndices.takeIf { it.isNotEmpty() }?.let { album to it }
             }
@@ -555,13 +572,13 @@ class OdysseyViewModel @Inject constructor(
             return album.name to indices.random()
         }
 
-        val filter = RandomizerFilter(excludeBonusEpisodes, excludeSubsequentParts, listMode, playlistId)
+        val filter = RandomizerFilter(excludeBonusEpisodes, excludeSubsequentParts, listMode, playlistId, playableIds)
         if (filter != nonRepeatingBagFilter || nonRepeatingBag.isEmpty()) {
             nonRepeatingBag = _albums.value
                 .flatMap { album ->
                     album.episodes.indices
                         .filter { index ->
-                            isEligibleEpisode(album.episodes[index], excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds)
+                            isEligibleEpisode(album.episodes[index], excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds, playableIds)
                         }
                         .map { index -> album to index }
                 }
@@ -591,8 +608,9 @@ class OdysseyViewModel @Inject constructor(
         } else {
             null
         }
+        val playableIds = loggedOutEpisodeIds.value
         return baseAlbums.flatMap { it.episodes }.filter {
-            isEligibleEpisode(it, excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds)
+            isEligibleEpisode(it, excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds, playableIds)
         }
     }
 
