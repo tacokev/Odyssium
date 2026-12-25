@@ -31,6 +31,8 @@ import androidx.navigation.NavController
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
+import com.skintclub.odyssey.club.isVideoEpisode
+import com.skintclub.odyssey.club.videoEpisodeSubtitle
 import com.skintclub.odyssey.extensions.move
 import com.skintclub.odyssey.playback.queues.odysseyEpisodeToMediaMetadata
 import com.skintclub.odyssey.ui.component.IconButton
@@ -60,7 +62,7 @@ fun OdysseyPlaylistEditScreen(
     }
     val episodes = remember(playlistId) {
         mutableStateListOf<Map<String, Any>>().apply {
-            // Always with videos: the save sends this exact list back as the playlist's
+            // Always with videos: the save sends this exact list back as a club playlist's
             // content, so anything left out here would be deleted from it.
             addAll(clubClient.playlistEpisodesFrom(groupings, playlistId, includeVideos = true))
         }
@@ -108,6 +110,7 @@ fun OdysseyPlaylistEditScreen(
                     val metadata = odysseyEpisodeToMediaMetadata(context, episode)
                     MediaMetadataListItem(
                         mediaMetadata = metadata,
+                        subtitle = if (isVideoEpisode(episode)) videoEpisodeSubtitle(episode) else null,
                         modifier = Modifier.fillMaxWidth(),
                         trailingContent = {
                             PlainIconButton(

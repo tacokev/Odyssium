@@ -30,6 +30,7 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubGrouping
 import com.skintclub.odyssey.club.PlaylistSyncResult
 import com.skintclub.odyssey.club.isLocalPlaylistId
+import com.skintclub.odyssey.club.isVideoEpisode
 import com.skintclub.odyssey.playback.ExoDownloadService
 import com.skintclub.odyssey.playback.queues.odysseyEpisodeToMediaItem
 import com.skintclub.odyssey.ui.component.DefaultDialog
@@ -55,9 +56,10 @@ fun OdysseyGroupingMenu(
     val isUserPlaylist = !grouping.viewerId.isNullOrBlank()
     val syncPlaylistsToClub by viewModel.syncPlaylistsToClub.collectAsState()
     val downloads by downloadUtil.downloads.collectAsState()
-    val allDownloaded = remember(episodes, downloads) {
-        episodes.isNotEmpty() &&
-            episodes.all { episode -> (episode["id"] as? String)?.let { downloads[it]?.state == Download.STATE_COMPLETED } == true }
+    val downloadable = remember(episodes) { episodes.filterNot(::isVideoEpisode) }
+    val allDownloaded = remember(downloadable, downloads) {
+        downloadable.isNotEmpty() &&
+            downloadable.all { episode -> (episode["id"] as? String)?.let { downloads[it]?.state == Download.STATE_COMPLETED } == true }
     }
 
     if (showExport) {
@@ -101,20 +103,20 @@ fun OdysseyGroupingMenu(
                 title = R.string.delete_all,
             ) {
                 onDismiss()
-                episodes.forEach { episode ->
+                downloadable.forEach { episode ->
                     val id = episode["id"] as? String ?: return@forEach
                     if (downloads[id]?.state == Download.STATE_COMPLETED) {
                         DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, id, false)
                     }
                 }
             }
-        } else {
+        } else if (downloadable.isNotEmpty() || episodes.isEmpty()) {
             GridMenuItem(
                 icon = R.drawable.download,
                 title = R.string.download_all,
             ) {
                 onDismiss()
-                episodes.forEach { episode ->
+                downloadable.forEach { episode ->
                     val id = episode["id"] as? String ?: return@forEach
                     val state = downloads[id]?.state
                     if (state == Download.STATE_QUEUED || state == Download.STATE_DOWNLOADING) {

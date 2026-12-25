@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.club.ClubPlaylistOption
 import com.skintclub.odyssey.constants.ShowClubPlaylistsKey
 import com.skintclub.odyssey.ui.component.ListDialog
 import com.skintclub.odyssey.ui.component.TextFieldDialog
@@ -45,6 +46,29 @@ fun OdysseyPlaylistPickerDialog(
     onDone: () -> Unit,
 ) {
     val playlists by viewModel.playlists.collectAsState()
+    PlaylistPickerDialog(
+        playlists = playlists,
+        onDismiss = onDismiss,
+        onCreate = { name ->
+            viewModel.createPlaylist(name, episodeIds)
+            onDone()
+        },
+        onPick = { playlist ->
+            viewModel.addEpisodesToPlaylist(playlist.id, episodeIds)
+            onDone()
+        },
+    )
+}
+
+/** [OdysseyPlaylistPickerDialog] without the view model, for the video player: [playlists] can
+ * have ones that aren't the user's, which aren't offered. */
+@Composable
+fun PlaylistPickerDialog(
+    playlists: List<ClubPlaylistOption>,
+    onDismiss: () -> Unit,
+    onCreate: (name: String) -> Unit,
+    onPick: (ClubPlaylistOption) -> Unit,
+) {
     val showClubPlaylists by rememberPreference(ShowClubPlaylistsKey, defaultValue = true)
     val userPlaylists = remember(playlists, showClubPlaylists) {
         playlists.filter { it.isUserCreated && (showClubPlaylists || it.isLocal) }
@@ -55,9 +79,8 @@ fun OdysseyPlaylistPickerDialog(
         CreatePlaylistDialog(
             onDismiss = { showCreateDialog = false },
             onCreate = { name ->
-                viewModel.createPlaylist(name, episodeIds)
                 showCreateDialog = false
-                onDone()
+                onCreate(name)
             },
         )
         return
@@ -89,10 +112,7 @@ fun OdysseyPlaylistPickerDialog(
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        viewModel.addEpisodesToPlaylist(playlist.id, episodeIds)
-                        onDone()
-                    }
+                    .clickable { onPick(playlist) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }

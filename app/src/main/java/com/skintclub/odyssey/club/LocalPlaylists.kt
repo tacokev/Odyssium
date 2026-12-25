@@ -55,10 +55,12 @@ data class ClubPlaylistLink(
     val syncKey: String,
 )
 
-/** Every piece of content in [groupings], by id. */
-fun contentByIdOf(groupings: List<ClubGrouping>): Map<String, ClubContent> {
+/** Every piece of content in [groupings] and [videoShelves], by id. Most videos are only in the
+ * shelves. */
+fun contentByIdOf(groupings: List<ClubGrouping>, videoShelves: List<VideoShelf> = emptyList()): Map<String, ClubContent> {
     val contentById = HashMap<String, ClubContent>()
     groupings.forEach { grouping -> grouping.contentList.forEach { contentById.putIfAbsent(it.id, it) } }
+    videoShelves.forEach { shelf -> shelf.videos.forEach { contentById.putIfAbsent(it.id, it) } }
     return contentById
 }
 
@@ -67,9 +69,15 @@ fun contentByIdOf(groupings: List<ClubGrouping>): Map<String, ClubContent> {
  * profile [viewerId] sees them: a playlist someone made (on the club, with its viewer_id, or in
  * the app) only shows for the profile it belongs to, and a local playlist's copy on the club
  * (see [PlaylistClubSync]) is left out, since the local playlist itself already shows.
- * Shared by the app's screens and Android Auto, so both list the same playlists.
+ * Shared by the app's screens and Android Auto, so both list the same playlists. The local ones'
+ * videos are looked up in [videoShelves].
  */
-fun withLocalPlaylists(club: List<ClubGrouping>, local: List<LocalPlaylist>, viewerId: String?): List<ClubGrouping> {
+fun withLocalPlaylists(
+    club: List<ClubGrouping>,
+    local: List<LocalPlaylist>,
+    viewerId: String?,
+    videoShelves: List<VideoShelf> = emptyList(),
+): List<ClubGrouping> {
     val clubCopies = local.flatMap { playlist -> playlist.clubLinks.values.map { it.clubId } }.toSet()
     val clubShown = club.filterNot { grouping ->
         grouping.type == "Playlist" &&
@@ -79,7 +87,7 @@ fun withLocalPlaylists(club: List<ClubGrouping>, local: List<LocalPlaylist>, vie
     // profile picked at the next login (see LocalPlaylistStore.claimUnowned).
     val localShown = local.filter { it.viewerId == null || it.viewerId == viewerId }
     if (localShown.isEmpty()) return clubShown
-    val contentById = contentByIdOf(club)
+    val contentById = contentByIdOf(club, videoShelves)
     return clubShown + localShown.map { it.toGrouping(contentById) }
 }
 
@@ -167,10 +175,11 @@ class LocalPlaylistStore(private val context: Context) {
         }
     }
 
-    /** Renames a playlist and replaces its content with [orderedContentIds]. */
+    /** Renames a playlist and puts its content in the order of [orderedContentIds]. Anything
+     * missing from that couldn't be shown to be ordered (see [toGrouping]), so it's kept, last. */
     suspend fun update(playlistId: String, name: String, orderedContentIds: List<String>) = update { playlists ->
         playlists.map { playlist ->
-            if (playlist.id != playlistId) playlist else playlist.copy(name = name, contentIds = orderedContentIds.distinct())
+            if (playlist.id != playlistId) playlist else playlist.copy(name = name, contentIds = (orderedContentIds + playlist.contentIds).distinct())
         }
     }
 

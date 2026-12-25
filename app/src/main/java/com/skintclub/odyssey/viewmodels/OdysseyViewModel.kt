@@ -12,6 +12,7 @@ import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubGrouping
 import com.skintclub.odyssey.club.OdysseyLiveLibrary
 import com.skintclub.odyssey.club.contentByIdOf
+import com.skintclub.odyssey.club.isVideoContent
 import com.skintclub.odyssey.club.withLocalPlaylists
 import com.skintclub.odyssey.club.ClubContent
 import com.skintclub.odyssey.club.ClubLink
@@ -109,6 +110,10 @@ class OdysseyViewModel @Inject constructor(
     /** The club's own groupings, behind [_albums]; [groupings] adds the local playlists. */
     private val _groupings = MutableStateFlow<List<ClubGrouping>>(emptyList())
 
+    /** The video shelves from the club's content searches (see [fetchVideoShelves]), as last
+     * fetched - seeded from [VideoShelvesSnapshot] and refreshed after each grouping refresh. */
+    private val fetchedVideoShelves = MutableStateFlow(VideoShelvesSnapshot.load(application))
+
     private val secretEpisodesStore = SecretEpisodesStore(application)
     private val localPlaylistStore = LocalPlaylistStore(application)
 
@@ -139,13 +144,13 @@ class OdysseyViewModel @Inject constructor(
      * A playlist someone made (on the club, with its viewer_id, or in the app) only shows for
      * the profile it belongs to. A local playlist's copy on the club (see [PlaylistClubSync])
      * is left out too, since the local playlist itself already shows. */
-    val groupings = combine(_groupings, localPlaylists, selectedViewerId) { club, local, viewerId ->
-        withLocalPlaylists(club, local, viewerId)
+    val groupings = combine(_groupings, localPlaylists, selectedViewerId, fetchedVideoShelves) { club, local, viewerId, videos ->
+        withLocalPlaylists(club, local, viewerId, videos)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** Every piece of content in [groupings], by id. */
-    private fun contentById(groupings: List<ClubGrouping> = _groupings.value): Map<String, ClubContent> =
-        contentByIdOf(groupings)
+    /** Every piece of content the club lists, videos included, by id. */
+    private fun contentById(): Map<String, ClubContent> =
+        contentByIdOf(_groupings.value, fetchedVideoShelves.value)
 
     /** Every playlist - the club's (official and the user's own) and the local ones. */
     val playlists = groupings
@@ -196,16 +201,18 @@ class OdysseyViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** The video shelves from the club's content searches (see [fetchVideoShelves]), as last
-     * fetched - seeded from [VideoShelvesSnapshot] and refreshed after each grouping refresh. */
-    private val fetchedVideoShelves = MutableStateFlow(VideoShelvesSnapshot.load(application))
-
     /** The Videos screen's shelves: [fetchedVideoShelves] with the Bonus Video shelves rebuilt
      * from the current grouping cache. */
     val videoShelves = combine(fetchedVideoShelves, _groupings) { fetched, groupings ->
         mergeBonusVideoShelves(fetched, groupings)
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Every video the club lists, for finding the liked and downloaded ones. */
+    val allVideos = combine(fetchedVideoShelves, _groupings) { shelves, groupings ->
+        contentByIdOf(groupings, shelves).values.filter(::isVideoContent)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The alternate Home page's banners and newest content, as last fetched (see
      * [refreshHomeFeed]) - seeded from [HomeFeedSnapshot]. */
@@ -282,6 +289,12 @@ class OdysseyViewModel @Inject constructor(
         // the next refresh) with Android Auto, which otherwise reads the cache.
         viewModelScope.launch {
             groupings.collect { OdysseyLiveLibrary.groupings.value = it.ifEmpty { null } }
+        }
+        viewModelScope.launch {
+            OdysseyLiveLibrary.likeChanges.collect { showLiked(it.contentId, it.liked) }
+        }
+        viewModelScope.launch {
+            OdysseyLiveLibrary.playlistAdditions.collect { showAddedToPlaylist(it.playlistId, it.contentIds) }
         }
         viewModelScope.launch {
             checkMembershipExpiry()
@@ -664,33 +677,29 @@ class OdysseyViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            if (!clubClient.isLoggedIn()) {
-                // No account to save it to, so it's kept on the device (see LoggedOutLikesKey).
-                getApplication<Application>().dataStore.edit {
-                    val likes = it[LoggedOutLikesKey].orEmpty()
-                    it[LoggedOutLikesKey] = if (liked) likes + contentId else likes - contentId
-                }
-            } else {
-                try {
-                    if (liked) clubClient.addBookmark(contentId) else clubClient.removeBookmark(contentId)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                    return@launch
-                }
+            try {
+                clubClient.setLiked(contentId, liked)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                return@launch
             }
-            val updatedGroupings = _groupings.value.map { grouping ->
-                if (grouping.contentList.none { it.id == contentId }) {
-                    grouping
-                } else {
-                    grouping.copy(
-                        contentList = grouping.contentList.map { content ->
-                            if (content.id == contentId) content.copy(isBookmarked = liked) else content
-                        },
-                    )
-                }
-            }
-            _groupings.value = updatedGroupings
-            applyEpisodes(clubClient.albumEpisodesFrom(updatedGroupings))
+            showLiked(contentId, liked)
+        }
+    }
+
+    /** Patches local state to match [contentId] having been liked or unliked. */
+    private suspend fun showLiked(contentId: String, liked: Boolean) {
+        fun List<ClubContent>.patched() = map { if (it.id == contentId) it.copy(isBookmarked = liked) else it }
+        val updatedGroupings = _groupings.value.map { grouping ->
+            if (grouping.contentList.none { it.id == contentId }) grouping else grouping.copy(contentList = grouping.contentList.patched())
+        }
+        _groupings.value = updatedGroupings
+        applyEpisodes(clubClient.albumEpisodesFrom(updatedGroupings))
+        // Most videos are only in the shelves.
+        if (fetchedVideoShelves.value.any { shelf -> shelf.videos.any { it.id == contentId } }) {
+            val shelves = fetchedVideoShelves.value.map { it.copy(videos = it.videos.patched()) }
+            fetchedVideoShelves.value = shelves
+            withContext(Dispatchers.IO) { VideoShelvesSnapshot.save(getApplication(), shelves) }
         }
     }
 
@@ -715,19 +724,21 @@ class OdysseyViewModel @Inject constructor(
                 e.printStackTrace()
                 false
             }
-            if (!added) return@launch
+            if (added) showAddedToPlaylist(playlistId, contentIds)
+        }
+    }
 
-            val contentById = _groupings.value.flatMap { it.contentList }.associateBy { it.id }
-            val updatedGroupings = _groupings.value.map { grouping ->
-                if (grouping.id != playlistId || grouping.type != "Playlist") {
-                    grouping
-                } else {
-                    val existingIds = grouping.contentList.map { it.id }.toMutableSet()
-                    val newContent = contentIds.filter { existingIds.add(it) }.mapNotNull { contentById[it] }
-                    if (newContent.isEmpty()) grouping else grouping.copy(contentList = grouping.contentList + newContent)
-                }
+    /** Patches local state to match [contentIds] having been added to a club playlist. */
+    private fun showAddedToPlaylist(playlistId: String, contentIds: List<String>) {
+        val contentById = contentById()
+        _groupings.value = _groupings.value.map { grouping ->
+            if (grouping.id != playlistId || grouping.type != "Playlist") {
+                grouping
+            } else {
+                val existingIds = grouping.contentList.map { it.id }.toMutableSet()
+                val newContent = contentIds.filter { existingIds.add(it) }.mapNotNull { contentById[it] }
+                if (newContent.isEmpty()) grouping else grouping.copy(contentList = grouping.contentList + newContent)
             }
-            _groupings.value = updatedGroupings
         }
     }
 

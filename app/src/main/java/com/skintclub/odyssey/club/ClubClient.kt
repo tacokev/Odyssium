@@ -18,6 +18,7 @@ import com.skintclub.odyssey.constants.ClubRefreshTokenKey
 import com.skintclub.odyssey.constants.ClubProfileNameKey
 import com.skintclub.odyssey.constants.ClubProfilePictureKey
 import com.skintclub.odyssey.constants.ClubViewerIdKey
+import com.skintclub.odyssey.constants.LoggedOutLikesKey
 import com.skintclub.odyssey.playback.ODYSSEY_MEDIA_HOST
 import com.skintclub.odyssey.viewmodels.albumNumberOf
 import com.skintclub.odyssey.utils.dataStore
@@ -218,19 +219,21 @@ private data class ClubPlaybackDetail(
     @SerializedName("stream_url") val streamUrl: String? = null,
     @SerializedName("download_url") val downloadUrl: String? = null,
     @SerializedName("signed_cookie") val signedCookie: String? = null,
+    @SerializedName("is_bookmarked") val isBookmarked: Boolean? = null,
 )
 
 /**
  * Where a video streams from. The club site plays [streamUrl] (HLS) when there is one and
  * [downloadUrl] (a single file) otherwise, authorizing every request - the HLS playlist and each
  * of its segments alike - with the CloudFront cookies in [cookieHeader], valid until
- * [expiresAtMillis].
+ * [expiresAtMillis]. [isBookmarked] is whether the profile likes it, if the club says.
  */
 data class ClubVideoSource(
     val streamUrl: String?,
     val downloadUrl: String?,
     val cookieHeader: String?,
     val expiresAtMillis: Long,
+    val isBookmarked: Boolean? = null,
 )
 
 private data class ClubGroupingsPageResponse(
@@ -337,7 +340,7 @@ class ClubClient(private val context: Context) {
     var codeVerifier: String? = null
 
     private fun playableFilter(includeVideos: Boolean = false): (ClubContent) -> Boolean =
-        { isPlayableContent(it) || (includeVideos && it.type == "Video") }
+        { isPlayableContent(it) || (includeVideos && isVideoContent(it)) }
 
     companion object {
         /** The grouping cache's JSON as last parsed, and what it parsed to (see
@@ -606,8 +609,23 @@ class ClubClient(private val context: Context) {
         }
     }
 
+    /** Likes or unlikes [contentId]: with the club, or while logged out on this device, there
+     * being no account to save it to (see [LoggedOutLikesKey]). Throws if it wasn't saved. */
+    suspend fun setLiked(contentId: String, liked: Boolean) {
+        if (!isLoggedIn()) {
+            context.dataStore.edit {
+                val likes = it[LoggedOutLikesKey].orEmpty()
+                it[LoggedOutLikesKey] = if (liked) likes + contentId else likes - contentId
+            }
+        } else if (liked) {
+            addBookmark(contentId)
+        } else {
+            removeBookmark(contentId)
+        }
+    }
+
     /** Bookmarks (likes) a piece of content. */
-    suspend fun addBookmark(contentId: String) = withContext(Dispatchers.IO) {
+    private suspend fun addBookmark(contentId: String) = withContext(Dispatchers.IO) {
         val vid = getViewerId()
         val p = getPin()
         val payload = mapOf(
@@ -630,7 +648,7 @@ class ClubClient(private val context: Context) {
     }
 
     /** Removes a bookmark (unlikes). */
-    suspend fun removeBookmark(contentId: String) = withContext(Dispatchers.IO) {
+    private suspend fun removeBookmark(contentId: String) = withContext(Dispatchers.IO) {
         val vid = getViewerId()
         val p = getPin()
         authorizedCall("removeBookmark") { token ->
@@ -937,14 +955,14 @@ class ClubClient(private val context: Context) {
             ?.toSet()
             ?: emptySet()
 
-    /** Flattens a playlist's audio content into the same episode-map shape [albumEpisodesFrom]
+    /** Flattens a playlist's audio (and video, with [includeVideos]) content into the same episode-map shape [albumEpisodesFrom]
      * produces. Unlike an album, a playlist's episodes can come from different albums - and
      * the API's own `album_name` on a playlist's content items is unreliable (it's been seen
      * always echoing the *playlist's* name instead), so each episode's real album is instead
      * resolved by cross-referencing every cached Album grouping's own content by id. Only
      * falls back to the playlist's name if an episode genuinely isn't in any cached album.
-     * The playlist editor passes [includeVideos] so saving an edit can't silently drop the
-     * playlist's videos, which aren't listed as episodes. */
+     * Videos are marked for [isVideoEpisode]; only pass [includeVideos] where they're handled
+     * apart from the episodes, which are all the audio player can play. */
     fun playlistEpisodesFrom(
         groupings: List<ClubGrouping>,
         playlistId: String,
@@ -973,7 +991,7 @@ class ClubClient(private val context: Context) {
             )
             content.description?.let { episode["description"] = it }
             content.shortName?.let { episode["short_name"] = it }
-            episode
+            if (isVideoContent(content)) episode + videoEpisodeExtras(content) else episode
         }
     }
 
@@ -1260,7 +1278,13 @@ class ClubClient(private val context: Context) {
                 "CloudFront-Policy=$policy; CloudFront-Signature=$signature; CloudFront-Key-Pair-Id=$keyPairId"
             }
         }
-        ClubVideoSource(streamUrl, downloadUrl, cookieHeader, signedExpiryMillis(cookieUrl ?: (streamUrl ?: downloadUrl)?.toHttpUrlOrNull()))
+        ClubVideoSource(
+            streamUrl = streamUrl,
+            downloadUrl = downloadUrl,
+            cookieHeader = cookieHeader,
+            expiresAtMillis = signedExpiryMillis(cookieUrl ?: (streamUrl ?: downloadUrl)?.toHttpUrlOrNull()),
+            isBookmarked = detail.isBookmarked,
+        )
     }
 
     /** An Article's HTML body (both the current and legacy renderings, either of which may be
