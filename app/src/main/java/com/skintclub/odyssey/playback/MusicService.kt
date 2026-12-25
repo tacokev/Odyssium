@@ -297,7 +297,7 @@ class MusicService :
             }
 
         dataStore.data
-            .map { it[SkipAdsKey] ?: false }
+            .map { it[SkipAdsKey] ?: true }
             .distinctUntilChanged()
             .collectLatest(scope) { enabled ->
                 adSkipper.enabled = enabled

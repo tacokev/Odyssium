@@ -69,7 +69,7 @@ fun PlayerSettings(
     val (showEpisodeNumber, onShowEpisodeNumberChange) = rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
-    val (skipAds, onSkipAdsChange) = rememberPreference(SkipAdsKey, defaultValue = false)
+    val (skipAds, onSkipAdsChange) = rememberPreference(SkipAdsKey, defaultValue = true)
     val (radioMode, onRadioModeChange) = rememberPreference(RadioModeKey, defaultValue = false)
     val (audioNormalization, onAudioNormalizationChange) = rememberPreference(AudioNormalizationKey, defaultValue = true)
     val (autoSkipNextOnError, onAutoSkipNextOnErrorChange) = rememberPreference(AutoSkipNextOnErrorKey, defaultValue = false)
