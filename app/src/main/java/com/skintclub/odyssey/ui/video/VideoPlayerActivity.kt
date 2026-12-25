@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -551,10 +550,8 @@ private fun VideoActions(viewModel: VideoPlayerViewModel, video: VideoItem, onAd
     }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = onAddToPlaylist, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
-            Icon(painterResource(R.drawable.playlist_add), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.add_to_playlist))
+        FilledTonalIconButton(onClick = onAddToPlaylist) {
+            Icon(painterResource(R.drawable.playlist_add), stringResource(R.string.add_to_playlist), Modifier.size(20.dp))
         }
         FilledTonalIconButton(onClick = { viewModel.setLiked(video, !isLiked) }) {
             Icon(
