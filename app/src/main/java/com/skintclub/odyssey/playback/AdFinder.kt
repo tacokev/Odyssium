@@ -9,11 +9,11 @@ import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.IOException
@@ -77,8 +77,24 @@ class AdFinder(private val dataSourceFactory: DataSource.Factory) {
                 return endMs?.let { RadioAds.Ad(startMs, it - GAP_MS) }
             }
 
+            /** [edgeMs], moved by what [shift] says for the audio around it. */
+            suspend fun moved(edgeMs: Long, shift: (FloatArray, Int) -> Int): Long {
+                val audio = mutableListOf<FloatArray>()
+                var rate = 0
+                val startMs = extractor.decode(source, format, edgeMs - EDGE_MS, edgeMs + EDGE_MS) { mono, sampleRate ->
+                    audio += mono
+                    rate = sampleRate
+                }
+                if (audio.isEmpty()) return edgeMs
+                val levels = audioLevels(audio.reduce(FloatArray::plus), rate)
+                return (edgeMs + shift(levels, ((edgeMs - startMs) / LEVEL_STEP_MS).roundToInt())).coerceAtLeast(0)
+            }
+
             suspend fun report(ad: RadioAds.Ad) {
-                if (ad.endMs - ad.startMs in MIN_AD_MS..MAX_AD_MS) onFound(ad)
+                if (ad.endMs - ad.startMs !in MIN_AD_MS..MAX_AD_MS) return
+                val skip = RadioAds.Ad(moved(ad.startMs, ::adStartShift), moved(ad.endMs, ::adEndShift))
+                Timber.i("Moved $ad into the silence around it: $skip")
+                onFound(skip)
             }
 
             // How much later the story is than in the airing with timestamps, from the ads so far.
@@ -128,35 +144,49 @@ class AdFinder(private val dataSourceFactory: DataSource.Factory) {
         private fun frameAt(ms: Long) = ((ms - startMs) / FINGERPRINT_FRAME_MS).roundToInt()
     }
 
-    /** Decodes the selected track from [fromMs] to [toMs], or to where the audio ends. */
     private suspend fun MediaExtractor.fingerprint(
         source: ExtractorSource,
         format: MediaFormat,
         fromMs: Long,
         toMs: Long,
-    ): Fingerprints = coroutineScope {
+    ): Fingerprints {
+        val fingerprinter = StoryFingerprinter()
+        var resampler: Resampler? = null
+        val startMs = decode(source, format, fromMs, toMs) { mono, sampleRate ->
+            (resampler ?: Resampler(sampleRate, fingerprinter).also { resampler = it }).add(mono)
+        }
+        return Fingerprints(startMs, fingerprinter.frames)
+    }
+
+    /**
+     * Decodes the selected track from [fromMs] to [toMs], or to where the audio ends, and gives it
+     * to [onAudio] in mono with its sample rate, some at a time. Returns when its first sample is
+     * in ms, which can be a little off from [fromMs].
+     */
+    private suspend fun MediaExtractor.decode(
+        source: ExtractorSource,
+        format: MediaFormat,
+        fromMs: Long,
+        toMs: Long,
+        onAudio: (FloatArray, Int) -> Unit,
+    ): Double = coroutineScope {
         seekTo(fromMs.coerceAtLeast(0) * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val toUs = if (toMs == Long.MAX_VALUE) toMs else toMs * 1000
-        // Fingerprinted on another thread, in blocks: a few steps per decoded frame in between
+        // Handled on another thread, in blocks: a few steps per decoded frame in between
         // the codec's own look like so little work that they're left to the slowest core.
         val blocks = Channel<ShortArray>(4)
         var channels = 1
         var sampleRate = 0
-        val frames = async(Dispatchers.Default) {
-            val fingerprinter = StoryFingerprinter()
-            var resampler: Resampler? = null
+        val handled = launch(Dispatchers.Default) {
             for (block in blocks) {
-                val into = resampler ?: Resampler(sampleRate, fingerprinter).also { resampler = it }
                 val scale = 1 / (32768f * channels)
-                into.add(
-                    FloatArray(block.size / channels) { sample ->
-                        var sum = 0
-                        for (channel in 0 until channels) sum += block[sample * channels + channel]
-                        sum * scale
-                    },
-                )
+                val mono = FloatArray(block.size / channels) { sample ->
+                    var sum = 0
+                    for (channel in 0 until channels) sum += block[sample * channels + channel]
+                    sum * scale
+                }
+                onAudio(mono, sampleRate)
             }
-            fingerprinter.frames
         }
         var block = ShortArray(0)
         var filled = 0
@@ -215,7 +245,8 @@ class AdFinder(private val dataSourceFactory: DataSource.Factory) {
         }
         // The extractor reports an unreadable file as one that has ended.
         source.error?.let { throw it }
-        Fingerprints(if (startUs == C.TIME_UNSET) 0.0 else startUs / 1000.0, frames.await())
+        handled.join()
+        if (startUs == C.TIME_UNSET) 0.0 else startUs / 1000.0
     }
 
     companion object {
@@ -229,6 +260,9 @@ class AdFinder(private val dataSourceFactory: DataSource.Factory) {
         /** How far from where it should be an ad is looked for, at first and after that. */
         private const val NEAR_MS = 2_000L
         private const val MARGIN_MS = 30_000L
+
+        /** How much is read either side of an edge to find the silence there. */
+        private const val EDGE_MS = 2_000L
 
         /** How much is read at a time looking for the end of an ad. */
         private const val CHUNK_MS = 45_000L

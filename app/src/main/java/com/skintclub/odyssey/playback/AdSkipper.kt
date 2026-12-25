@@ -166,7 +166,8 @@ class AdSkipper(
     private fun RadioAds.Ad.isPlaying() = player.currentPosition in startMs - POSITION_TOLERANCE_MS until endMs
 
     private fun seekPast(plan: Plan, ad: RadioAds.Ad) {
-        Timber.i("Skipping an ad in ${plan.mediaId}: ${ad.startMs} to ${ad.endMs} ms")
+        val late = player.currentPosition - ad.startMs
+        Timber.i("Skipping an ad in ${plan.mediaId}: ${ad.startMs} to ${ad.endMs} ms, $late ms late")
         val duration = player.duration
         player.seekTo(if (duration == C.TIME_UNSET) ad.endMs else ad.endMs.coerceAtMost(duration))
     }
