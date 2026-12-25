@@ -83,7 +83,10 @@ class AdSkipper(
 
     override fun onEvents(player: Player, events: Player.Events) {
         if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
-            if (plan?.mediaId == player.currentMediaItem?.mediaId) schedule() else restart()
+            // Refetching can swap the current episode for its other version.
+            val item = player.currentMediaItem
+            val samePlan = plan?.let { it.mediaId == item?.mediaId && it.cacheKey == item.cacheKey() } ?: (item == null)
+            if (samePlan) schedule() else restart()
         }
         // Which file it's playing is only known once it has loaded some.
         if (plan == null && events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) start()
@@ -105,7 +108,7 @@ class AdSkipper(
         val item = player.currentMediaItem ?: return
         if (!enabled || player.playbackState != Player.STATE_READY || !item.mayBeRadio()) return
         val radio = radioAds[item.mediaId]?.takeIf { it.ads.isNotEmpty() } ?: return
-        val cacheKey = playingCacheKey(item.localConfiguration?.uri, item.mediaId, downloadCache)
+        val cacheKey = item.cacheKey()
         val sourceFile = playingSourceFile(cacheKey, downloadCache, playerCache)
         val plan = Plan(item.mediaId, cacheKey, sourceFile)
         this.plan = plan
@@ -187,6 +190,8 @@ class AdSkipper(
         val duration = player.duration
         player.seekTo(if (duration == C.TIME_UNSET) ad.endMs else ad.endMs.coerceAtMost(duration))
     }
+
+    private fun MediaItem.cacheKey() = playingCacheKey(localConfiguration?.uri, mediaId, downloadCache)
 
     private fun MediaItem.isRadio() =
         localConfiguration?.uri?.scheme.let { it == ODYSSEY_RADIO_URI_SCHEME || it == ODYSSEY_RADIO_MODE_URI_SCHEME }

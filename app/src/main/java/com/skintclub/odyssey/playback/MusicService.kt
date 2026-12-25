@@ -7,6 +7,7 @@ import android.content.Intent
 import android.database.SQLException
 import android.media.audiofx.AudioEffect
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Binder
 import android.os.Handler
 import android.os.Looper
@@ -49,6 +50,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionToken
 import com.skintclub.odyssey.MainActivity
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.club.AIOClient
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.*
@@ -781,21 +783,54 @@ class MusicService :
     /** This exception and everything it was caused by, outermost first. */
     private fun Throwable.causes(): List<Throwable> = generateSequence(this) { it.cause }.take(10).toList()
 
-    /** Reloads the current item from a fresh stream URL, for when playback stalls or errors
-     * out: drops the cached signed cookie and content download URLs so [resolveOdysseyDataSpec]
-     * fetches new ones, then re-prepares at the same position with the same play/pause state. */
+    private var refetchJob: Job? = null
+
+    /** Fetches the current episode again, for when it stalls or won't load, or Radio Mode or the
+     * login has changed: as the version it would be if it was queued now ([asQueuedNow]), from a
+     * fresh URL, and without what was streamed of it before. A finished download is still what
+     * plays. Carries on at the same position with the same play/pause state. */
     fun refetchCurrent() {
         val index = player.currentMediaItemIndex
-        if (index == C.INDEX_UNSET || player.mediaItemCount == 0) return
-        val position = player.currentPosition
-        val playWhenReady = player.playWhenReady
+        val old = player.currentMediaItem ?: return
+        val item = old.asQueuedNow(this)
+        // A promo is only a clip, so a position in it means nothing in the episode, or the reverse.
+        val position = if (item != old && (item.isPromoItem() || old.isPromoItem())) 0 else player.currentPosition
         streamRetry = null
         streamRetryJob?.cancel()
+        refetchJob?.cancel()
         ClubClient.invalidateSignedUrls()
+        AIOClient.invalidateSignedUrls()
+
+        // Stopping clears these, as it's also how the player is closed.
+        val queue = currentQueue
+        val title = queueTitle
+        val shuffle = player.shuffleModeEnabled
         player.stop()
+        currentQueue = queue
+        queueTitle = title
+        player.shuffleModeEnabled = shuffle
+
+        if (item != old) player.replaceMediaItem(index, item)
         player.seekTo(index, position)
-        player.prepare()
-        player.playWhenReady = playWhenReady
+        refetchJob = scope.launch {
+            // Offline, what was streamed before is all there is to play.
+            if (isOnline()) {
+                // Lets the stopped player finish with the cache first.
+                delay(REFETCH_CACHE_DELAY_MS)
+                withContext(Dispatchers.IO) {
+                    runCatching { playerCache.removeResource(item.localConfiguration?.customCacheKey ?: item.mediaId) }
+                        .onFailure { Timber.w(it, "Couldn't drop the streamed audio of ${item.mediaId}") }
+                }
+            }
+            // Unless the user has moved on in the meantime.
+            if (player.currentMediaItem?.mediaId == item.mediaId && player.playbackState == STATE_IDLE) player.prepare()
+        }
+    }
+
+    private fun isOnline(): Boolean {
+        val connectivity = getSystemService<ConnectivityManager>() ?: return false
+        return connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -953,6 +988,9 @@ class MusicService :
         /** See [retryStream]. */
         private const val MAX_STREAM_RETRIES = 2
         private const val STREAM_RETRY_DELAY_MS = 2_000L
+
+        /** See [refetchCurrent]. */
+        private const val REFETCH_CACHE_DELAY_MS = 200L
 
         /** How long paused before the Discord connection is closed. */
         private const val DISCORD_IDLE_MS = 5 * 60_000L

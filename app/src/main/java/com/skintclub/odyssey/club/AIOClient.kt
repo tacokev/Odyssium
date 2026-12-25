@@ -139,6 +139,12 @@ object AIOClient {
         return downloadUrl
     }
 
+    /** Forgets every signed URL, so the next request fetches new ones. */
+    fun invalidateSignedUrls() {
+        downloadUrls.clear()
+        promoUrls.clear()
+    }
+
     private suspend fun post(url: String, json: String): String = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url)

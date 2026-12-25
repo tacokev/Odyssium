@@ -5,10 +5,16 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
+import com.skintclub.odyssey.club.isSecretEpisodeId
+import com.skintclub.odyssey.constants.ClubAccessTokenKey
 import com.skintclub.odyssey.constants.RadioModeKey
 import com.skintclub.odyssey.extensions.metadata
+import com.skintclub.odyssey.playback.queues.ODYSSEY_CONTENT_URI_SCHEME
+import com.skintclub.odyssey.playback.queues.ODYSSEY_PROMO_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_MODE_URI_SCHEME
+import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.PROMO_TITLE_SUFFIX
+import com.skintclub.odyssey.playback.queues.promoCacheKey
 import com.skintclub.odyssey.playback.queues.radioCacheKey
 import com.skintclub.odyssey.utils.dataStore
 import com.skintclub.odyssey.utils.get
@@ -32,12 +38,42 @@ fun playsRadioVersion(context: Context, contentId: String): Boolean {
  * Mode like a newly queued one does. */
 fun MediaItem.followingRadioMode(context: Context): MediaItem {
     if (localConfiguration?.uri?.toString() != mediaId || !playsRadioVersion(context, mediaId)) return this
-    val title = mediaMetadata.title?.toString()?.removeSuffix(PROMO_TITLE_SUFFIX)
+    return withAudio("$ODYSSEY_RADIO_MODE_URI_SCHEME://$mediaId", radioCacheKey(mediaId))
+}
+
+/** This item with the version of the episode it would get if it was queued now, for when Radio
+ * Mode or the login has changed since it was: the radio version, the club's or the promo. */
+fun MediaItem.asQueuedNow(context: Context): MediaItem {
+    val uri = localConfiguration?.uri ?: return this
+    // A free radio episode or a secret one only has the one version.
+    if (uri.scheme == ODYSSEY_RADIO_URI_SCHEME || isSecretEpisodeId(mediaId)) return this
+    val isPromo = isPromoItem()
+    return when {
+        playsRadioVersion(context, mediaId) -> withAudio("$ODYSSEY_RADIO_MODE_URI_SCHEME://$mediaId", radioCacheKey(mediaId))
+        context.dataStore[ClubAccessTokenKey] == null ->
+            // A bare id that isn't a promo may be a free radio episode.
+            if (uri.toString() == mediaId && !isPromo) {
+                this
+            } else {
+                withAudio("$ODYSSEY_PROMO_URI_SCHEME://$mediaId", promoCacheKey(mediaId), PROMO_TITLE_SUFFIX)
+            }
+        isPromo || uri.scheme == ODYSSEY_RADIO_MODE_URI_SCHEME -> withAudio("$ODYSSEY_CONTENT_URI_SCHEME://$mediaId", mediaId)
+        else -> this
+    }
+}
+
+/** Whether this is an episode's promo clip, including one in a queue restored after a restart. */
+fun MediaItem.isPromoItem(): Boolean =
+    localConfiguration?.uri?.scheme == ODYSSEY_PROMO_URI_SCHEME ||
+        mediaMetadata.title?.endsWith(PROMO_TITLE_SUFFIX) == true
+
+private fun MediaItem.withAudio(uri: String, cacheKey: String, titleSuffix: String = ""): MediaItem {
+    fun titled(title: String) = title.removeSuffix(PROMO_TITLE_SUFFIX) + titleSuffix
     return buildUpon()
-        .setUri("$ODYSSEY_RADIO_MODE_URI_SCHEME://$mediaId")
-        .setCustomCacheKey(radioCacheKey(mediaId))
-        .setTag(metadata?.let { it.copy(title = it.title.removeSuffix(PROMO_TITLE_SUFFIX)) })
-        .setMediaMetadata(mediaMetadata.buildUpon().setTitle(title).build())
+        .setUri(uri)
+        .setCustomCacheKey(cacheKey)
+        .setTag(metadata?.let { it.copy(title = titled(it.title)) })
+        .setMediaMetadata(mediaMetadata.buildUpon().setTitle(mediaMetadata.title?.toString()?.let(::titled)).build())
         .build()
 }
 
