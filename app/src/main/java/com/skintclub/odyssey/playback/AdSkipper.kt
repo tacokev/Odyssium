@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -53,6 +54,9 @@ class AdSkipper(
     private class Plan(val mediaId: String, val sourceFile: String?) {
         var ads = emptyList<RadioAds.Ad>()
     }
+
+    /** The current item's ads that will be skipped, for showing where they are. */
+    val currentAds = MutableStateFlow(emptyList<RadioAds.Ad>())
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val finder = AdFinder(dataSourceFactory)
@@ -128,6 +132,7 @@ class AdSkipper(
     private fun schedule() {
         messages.forEach { it.cancel() }
         val plan = plan
+        currentAds.value = plan?.ads.orEmpty()
         messages = plan?.ads.orEmpty().map { ad ->
             player
                 .createMessage { _, _ -> skip(plan!!, ad) }

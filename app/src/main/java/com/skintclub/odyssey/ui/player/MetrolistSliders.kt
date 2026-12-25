@@ -390,6 +390,7 @@ fun PlaybackProgressSlider(
     animate: Boolean = true,
     trackThicknessDp: Float = 5f,
     valueProvider: () -> Float = { value },
+    adMarkers: AdMarkers? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -416,6 +417,28 @@ fun PlaybackProgressSlider(
     sliderState.onValueChange = { latestOnValueChange(it) }
     sliderState.onValueChangeFinished = { latestOnValueChangeFinished() }
 
+    val trackThickness = trackThicknessDp.coerceIn(2f, 10f).dp
+    val markedModifier =
+        if (adMarkers == null || adMarkers.ads.isEmpty()) {
+            modifier
+        } else {
+            val isDefault = style == SliderStyle.DEFAULT
+            modifier.fillMaxWidth().adMarkers(
+                markers = adMarkers,
+                height = if (isDefault) 10.dp else trackThickness + 4.dp,
+                // Only Material's own slider ends its track half a handle from its sides.
+                inset = if (isDefault && showThumb) 2.dp else 0.dp,
+                handleRadius = when {
+                    !showThumb -> 0.dp
+                    isDefault -> 8.dp
+                    style == SliderStyle.WAVY -> maxOf(8.dp, trackThickness)
+                    style == SliderStyle.SQUIGGLY -> maxOf(ThumbWidth, trackThickness) / 2
+                    else -> 0.dp
+                },
+                position = { sliderState.value },
+            )
+        }
+
     val focused by interactionSource.collectIsFocusedAsState()
     val isTv = false
     val focusColor = MaterialTheme.colorScheme.primary
@@ -424,7 +447,7 @@ fun PlaybackProgressSlider(
             Slider(
                 state = sliderState,
                 modifier =
-                    modifier
+                    markedModifier
                         .fillMaxWidth()
                         .then(if (isTv && focused) Modifier.border(3.dp, focusColor, RoundedCornerShape(8.dp)) else Modifier),
                 enabled = enabled,
@@ -436,7 +459,7 @@ fun PlaybackProgressSlider(
             Slider(
                 state = sliderState,
                 modifier =
-                    modifier
+                    markedModifier
                         .fillMaxWidth()
                         .then(if (isTv && focused) Modifier.border(3.dp, focusColor, RoundedCornerShape(8.dp)) else Modifier),
                 enabled = enabled,
@@ -447,7 +470,6 @@ fun PlaybackProgressSlider(
         return
     }
 
-    val trackThickness = trackThicknessDp.coerceIn(2f, 10f).dp
     val dragging by interactionSource.collectIsDraggedAsState()
     val activeColor = if (enabled) colors.activeTrackColor else colors.disabledActiveTrackColor
     val inactiveColor = activeColor.copy(alpha = activeColor.alpha * (77f / 255f))
@@ -457,7 +479,7 @@ fun PlaybackProgressSlider(
     Slider(
         state = sliderState,
         modifier =
-            modifier
+            markedModifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .then(if (focused && !isTv) Modifier.border(1.dp, activeColor) else Modifier)

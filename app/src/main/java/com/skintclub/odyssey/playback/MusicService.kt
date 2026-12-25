@@ -94,6 +94,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -168,6 +169,9 @@ class MusicService :
 
     private val radioAdsStore by lazy { RadioAdsStore(this) }
     private lateinit var adSkipper: AdSkipper
+
+    /** The ads in the playing episode that will be skipped. */
+    val currentAds: StateFlow<List<RadioAds.Ad>> get() = adSkipper.currentAds
 
     @Inject
     @PlayerCache
