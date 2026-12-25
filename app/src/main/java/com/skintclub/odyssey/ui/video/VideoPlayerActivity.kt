@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
@@ -36,17 +38,22 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +65,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +80,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.offline.Download
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -77,7 +89,10 @@ import com.google.gson.reflect.TypeToken
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubContent
 import com.skintclub.odyssey.club.formatVideoLength
+import com.skintclub.odyssey.ui.menu.PlaylistPickerDialog
 import com.skintclub.odyssey.ui.theme.InnerTuneTheme
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 
 /**
  * Full-screen video playback, kept apart from the audio-only music player and its queue:
@@ -86,6 +101,7 @@ import com.skintclub.odyssey.ui.theme.InnerTuneTheme
  * mid-video.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
+@AndroidEntryPoint
 class VideoPlayerActivity : ComponentActivity() {
     private val viewModel: VideoPlayerViewModel by viewModels()
 
@@ -240,6 +256,28 @@ private fun VideoPlayerScreen(
     val shelfTitle by viewModel.shelfTitle.collectAsState()
     val current = videos.getOrNull(currentIndex)
 
+    val context = LocalContext.current
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+    // The video that was playing when the button was pressed: it can move on meanwhile.
+    var addingToPlaylist by remember { mutableStateOf<VideoItem?>(null) }
+    addingToPlaylist?.takeIf { !isInPip }?.let { video ->
+        val playlists by viewModel.playlists.collectAsState()
+        PlaylistPickerDialog(
+            playlists = playlists,
+            onDismiss = { addingToPlaylist = null },
+            onCreate = { name ->
+                viewModel.createPlaylist(name, video)
+                addingToPlaylist = null
+            },
+            onPick = { playlist ->
+                viewModel.addToPlaylist(playlist, video)
+                addingToPlaylist = null
+            },
+        )
+    }
+
     // Held here rather than in the list so going fullscreen and back keeps where it was.
     val listState = rememberLazyListState()
     // The video the list was last scrolled for: the one it opened on, so opening the player
@@ -285,6 +323,15 @@ private fun VideoPlayerScreen(
                     scrolledForIndex = scrolledForIndex,
                     onScrolledFor = { scrolledForIndex = it },
                     onSelect = { viewModel.play(it) },
+                    actions = {
+                        current?.let { video ->
+                            VideoActions(
+                                viewModel = viewModel,
+                                video = video,
+                                onAddToPlaylist = { addingToPlaylist = video },
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -368,6 +415,7 @@ private fun VideoDetails(
     scrolledForIndex: Int,
     onScrolledFor: (Int) -> Unit,
     onSelect: (Int) -> Unit,
+    actions: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // As the list moves on to another video, brings it into view if it isn't already - but
@@ -387,7 +435,7 @@ private fun VideoDetails(
 
     LazyColumn(state = listState, modifier = modifier) {
         item(key = "details") {
-            VideoInfo(shelfTitle = shelfTitle, current = current, videos = videos, currentIndex = currentIndex)
+            VideoInfo(shelfTitle = shelfTitle, current = current, videos = videos, actions = actions)
         }
         if (videos.size > 1) {
             item(key = "up_next_header") {
@@ -423,10 +471,10 @@ private fun VideoDetails(
 /** The details item comes first, then the "Up next" header, then the videos. */
 private const val FIRST_VIDEO_ITEM_INDEX = 2
 
-/** YouTube-style: the title, a grey line under it, and the description in a rounded box that
+/** YouTube-style: the title, a grey line under it, [actions], and the description in a rounded box that
  * opens up when tapped. */
 @Composable
-private fun VideoInfo(shelfTitle: String, current: VideoItem?, videos: List<VideoItem>, currentIndex: Int) {
+private fun VideoInfo(shelfTitle: String, current: VideoItem?, videos: List<VideoItem>, actions: @Composable () -> Unit) {
     Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
         Text(
             text = current?.title.orEmpty(),
@@ -443,6 +491,8 @@ private fun VideoInfo(shelfTitle: String, current: VideoItem?, videos: List<Vide
             Spacer(Modifier.height(4.dp))
             Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Spacer(Modifier.height(12.dp))
+        actions()
         current?.description?.let { description ->
             var expanded by rememberSaveable(current.id) { mutableStateOf(false) }
             Spacer(Modifier.height(12.dp))
@@ -467,6 +517,80 @@ private fun VideoInfo(shelfTitle: String, current: VideoItem?, videos: List<Vide
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+            }
+        }
+    }
+}
+
+/** "Add to playlist", like and download for [video]. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun VideoActions(viewModel: VideoPlayerViewModel, video: VideoItem, onAddToPlaylist: () -> Unit) {
+    val likes by viewModel.likes.collectAsState()
+    val downloads by viewModel.downloads.collectAsState()
+    val isLiked = likes[video.id] ?: video.isLiked
+    val download = downloads[video.id]
+    var confirmRemoveDownload by remember(video.id) { mutableStateOf(false) }
+
+    if (confirmRemoveDownload) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveDownload = false },
+            title = { Text(stringResource(R.string.remove_download)) },
+            text = { Text(video.title) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveDownload = false
+                    viewModel.removeDownload(video)
+                }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveDownload = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalIconButton(onClick = onAddToPlaylist) {
+            Icon(painterResource(R.drawable.playlist_add), stringResource(R.string.add_to_playlist), Modifier.size(20.dp))
+        }
+        FilledTonalIconButton(onClick = { viewModel.setLiked(video, !isLiked) }) {
+            Icon(
+                painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
+                contentDescription = stringResource(if (isLiked) R.string.unlike else R.string.like),
+                tint = if (isLiked) MaterialTheme.colorScheme.error else LocalContentColor.current,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        when (download?.state) {
+            Download.STATE_QUEUED, Download.STATE_DOWNLOADING, Download.STATE_RESTARTING ->
+                FilledTonalIconButton(onClick = { viewModel.removeDownload(video) }) {
+                    val description = "Cancel download"
+                    val ring = Modifier.size(20.dp).semantics { contentDescription = description }
+                    // Updates come as the download changes state, not as it goes, so the
+                    // progress is read from it while it's on screen.
+                    var percent by remember(video.id) { mutableFloatStateOf(download.percentDownloaded) }
+                    LaunchedEffect(download) {
+                        while (true) {
+                            percent = download.percentDownloaded
+                            delay(500)
+                        }
+                    }
+                    if (percent > 0f) {
+                        CircularProgressIndicator(
+                            progress = { percent / 100f },
+                            strokeWidth = 2.dp,
+                            trackColor = LocalContentColor.current.copy(alpha = 0.3f),
+                            modifier = ring,
+                        )
+                    } else {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = ring)
+                    }
+                }
+            Download.STATE_COMPLETED -> FilledTonalIconButton(onClick = { confirmRemoveDownload = true }) {
+                Icon(painterResource(R.drawable.offline), stringResource(R.string.remove_download), Modifier.size(20.dp))
+            }
+            else -> FilledTonalIconButton(onClick = { viewModel.download(video) }) {
+                Icon(painterResource(R.drawable.download), stringResource(R.string.download), Modifier.size(20.dp))
             }
         }
     }

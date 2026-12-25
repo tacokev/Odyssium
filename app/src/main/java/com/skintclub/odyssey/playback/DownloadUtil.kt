@@ -1,6 +1,7 @@
 package com.skintclub.odyssey.playback
 
 import android.content.Context
+import androidx.core.net.toUri
 import androidx.datastore.preferences.core.edit
 import androidx.media3.common.util.Util
 import androidx.media3.database.DatabaseProvider
@@ -72,7 +73,7 @@ class DownloadUtil
                     ),
             ) { dataSpec ->
                 resolveOdysseyDataSpec(clubClient, dataSpec)
-            }
+            }.let { withVideoDownloads(clubClient, it) }
         val downloadNotificationHelper = DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)
         val downloadManager: DownloadManager =
             DownloadManager(context, databaseProvider, downloadCache, dataSourceFactory, Executor(Runnable::run)).apply {
@@ -162,6 +163,21 @@ class DownloadUtil
                     if (current[id]?.state != Download.STATE_COMPLETED) downloadManager.removeDownload(id)
                 }
             }
+        }
+
+        /** Downloads the video [id] as a single file, for the video player. */
+        fun downloadVideo(id: String, title: String) {
+            val request = DownloadRequest
+                .Builder(id, "$ODYSSEY_VIDEO_URI_SCHEME://$id".toUri())
+                .setCustomCacheKey(id)
+                .setData(title.toByteArray())
+                .build()
+            DownloadService.sendAddDownload(context, ExoDownloadService::class.java, request, false)
+        }
+
+        /** Deletes the download [id], or cancels it if it's still going. */
+        fun removeDownload(id: String) {
+            DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, id, false)
         }
 
         /** The same request as downloading [episode] from its menu. */
