@@ -7,6 +7,7 @@ import android.content.Intent
 import android.database.SQLException
 import android.media.audiofx.AudioEffect
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Binder
 import android.os.Handler
 import android.os.Looper
@@ -49,11 +50,14 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionToken
 import com.skintclub.odyssey.MainActivity
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.club.AIOClient
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
+import com.skintclub.odyssey.constants.RandomizerButtonsKey
 import com.skintclub.odyssey.constants.*
 import android.net.Uri
 import com.skintclub.odyssey.playback.queues.chosenArtwork
+import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_MODE_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.EXTRA_EPISODE_ARTWORK
 import com.skintclub.odyssey.playback.queues.EXTRA_ALBUM_ARTWORK
 import com.skintclub.odyssey.constants.MediaSessionConstants.CommandSeekBack
@@ -85,6 +89,7 @@ import com.skintclub.odyssey.utils.get
 import com.skintclub.odyssey.utils.reportException
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -93,6 +98,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -132,6 +138,9 @@ class MusicService :
 
     private lateinit var connectivityManager: ConnectivityManager
 
+    lateinit var randomizerButtons: RandomizerButtons
+        private set
+
     private var currentQueue: Queue = EmptyQueue
     var queueTitle: String? = null
 
@@ -164,6 +173,12 @@ class MusicService :
     lateinit var sleepTimer: SleepTimer
 
     private lateinit var episodeProgressSync: EpisodeProgressSync
+
+    private val radioAdsStore by lazy { RadioAdsStore(this) }
+    private lateinit var adSkipper: AdSkipper
+
+    /** The ads in the playing episode that will be skipped. */
+    val currentAds: StateFlow<List<RadioAds.Ad>> get() = adSkipper.currentAds
 
     @Inject
     @PlayerCache
@@ -215,6 +230,8 @@ class MusicService :
                     addListener(this@MusicService)
                     sleepTimer = SleepTimer(scope, this)
                     addListener(sleepTimer)
+                    adSkipper = AdSkipper(this, downloadCache, playerCache, createDataSourceFactory(), radioAdsStore)
+                    addListener(adSkipper)
                     addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
                 }
         episodeProgressSync = EpisodeProgressSync(this, player, clubClient) { scope }
@@ -222,11 +239,12 @@ class MusicService :
             toggleLike = ::toggleLike
             toggleLibrary = ::toggleLibrary
         }
+        randomizerButtons = RandomizerButtons(player, OdysseyAutoLibrary(this, mediaLibrarySessionCallback.downloadUtil), { scope }, ::playQueue)
         mediaSession =
             MediaLibrarySession
                 .Builder(
                     this,
-                    HeadsetSeekButtons.wrap(this, player) { if (::mediaSession.isInitialized) mediaSession else null },
+                    HeadsetSeekButtons.wrap(this, randomizerButtons.sessionPlayer) { if (::mediaSession.isInitialized) mediaSession else null },
                     mediaLibrarySessionCallback,
                 )
                 .setSessionActivity(
@@ -279,10 +297,31 @@ class MusicService :
             }
 
         dataStore.data
+            .map { it[RandomizerButtonsKey] ?: false }
+            .distinctUntilChanged()
+            .collect(scope) { randomizerButtons.setEnabled(it) }
+
+        dataStore.data
             .map { it[SkipSilenceKey] ?: false }
             .distinctUntilChanged()
             .collectLatest(scope) {
                 player.skipSilenceEnabled = it
+            }
+
+        dataStore.data
+            .map { it[SkipAdsKey] ?: true }
+            .distinctUntilChanged()
+            .collectLatest(scope) { enabled ->
+                adSkipper.enabled = enabled
+                if (!enabled) return@collectLatest
+                try {
+                    adSkipper.radioAds = radioAdsStore.radioAds()
+                    if (radioAdsStore.update()) adSkipper.radioAds = radioAdsStore.radioAds()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Couldn't update the radio ad timestamps")
+                }
             }
 
         DiscordRpc.init(this)
@@ -329,7 +368,7 @@ class MusicService :
                     queue =
                         ListQueue(
                             title = queue.title,
-                            items = queue.items.map { it.toMediaItem() },
+                            items = queue.items.map { it.toMediaItem().followingRadioMode(this) },
                             startIndex = queue.mediaItemIndex,
                             position = queue.position,
                         ),
@@ -431,17 +470,17 @@ class MusicService :
     fun playQueue(
         queue: Queue,
         playWhenReady: Boolean = true,
-    ) {
+    ): Job {
         if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main) + Job()
         currentQueue = queue
         queueTitle = null
         player.shuffleModeEnabled = false
         if (queue.preloadItem != null) {
-            player.setMediaItem(queue.preloadItem!!.toMediaItem())
+            player.setMediaItem(queue.preloadItem!!.toMediaItem().followingRadioMode(this))
             player.prepare()
             player.playWhenReady = playWhenReady
         }
-        scope.launch(SilentHandler) {
+        return scope.launch(SilentHandler) {
             val initialStatus =
                 withContext(Dispatchers.IO) {
                     queue.getInitialStatus()
@@ -478,12 +517,12 @@ class MusicService :
     }
 
     fun playNext(items: List<MediaItem>) {
-        player.addMediaItems(if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1, items)
+        player.addMediaItems(if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1, items.map { it.followingRadioMode(this) })
         player.prepare()
     }
 
     fun addToQueue(items: List<MediaItem>) {
-        player.addMediaItems(items)
+        player.addMediaItems(items.map { it.followingRadioMode(this) })
         player.prepare()
     }
 
@@ -754,21 +793,54 @@ class MusicService :
     /** This exception and everything it was caused by, outermost first. */
     private fun Throwable.causes(): List<Throwable> = generateSequence(this) { it.cause }.take(10).toList()
 
-    /** Reloads the current item from a fresh stream URL, for when playback stalls or errors
-     * out: drops the cached signed cookie and content download URLs so [resolveOdysseyDataSpec]
-     * fetches new ones, then re-prepares at the same position with the same play/pause state. */
+    private var refetchJob: Job? = null
+
+    /** Fetches the current episode again, for when it stalls or won't load, or Radio Mode or the
+     * login has changed: as the version it would be if it was queued now ([asQueuedNow]), from a
+     * fresh URL, and without what was streamed of it before. A finished download is still what
+     * plays. Carries on at the same position with the same play/pause state. */
     fun refetchCurrent() {
         val index = player.currentMediaItemIndex
-        if (index == C.INDEX_UNSET || player.mediaItemCount == 0) return
-        val position = player.currentPosition
-        val playWhenReady = player.playWhenReady
+        val old = player.currentMediaItem ?: return
+        val item = old.asQueuedNow(this)
+        // A promo is only a clip, so a position in it means nothing in the episode, or the reverse.
+        val position = if (item != old && (item.isPromoItem() || old.isPromoItem())) 0 else player.currentPosition
         streamRetry = null
         streamRetryJob?.cancel()
+        refetchJob?.cancel()
         ClubClient.invalidateSignedUrls()
+        AIOClient.invalidateSignedUrls()
+
+        // Stopping clears these, as it's also how the player is closed.
+        val queue = currentQueue
+        val title = queueTitle
+        val shuffle = player.shuffleModeEnabled
         player.stop()
+        currentQueue = queue
+        queueTitle = title
+        player.shuffleModeEnabled = shuffle
+
+        if (item != old) player.replaceMediaItem(index, item)
         player.seekTo(index, position)
-        player.prepare()
-        player.playWhenReady = playWhenReady
+        refetchJob = scope.launch {
+            // Offline, what was streamed before is all there is to play.
+            if (isOnline()) {
+                // Lets the stopped player finish with the cache first.
+                delay(REFETCH_CACHE_DELAY_MS)
+                withContext(Dispatchers.IO) {
+                    runCatching { playerCache.removeResource(item.localConfiguration?.customCacheKey ?: item.mediaId) }
+                        .onFailure { Timber.w(it, "Couldn't drop the streamed audio of ${item.mediaId}") }
+                }
+            }
+            // Unless the user has moved on in the meantime.
+            if (player.currentMediaItem?.mediaId == item.mediaId && player.playbackState == STATE_IDLE) player.prepare()
+        }
+    }
+
+    private fun isOnline(): Boolean {
+        val connectivity = getSystemService<ConnectivityManager>() ?: return false
+        return connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -790,14 +862,17 @@ class MusicService :
                     .Factory()
                     .setCache(playerCache)
                     .setUpstreamDataSourceFactory(
-                        odysseyNetworkDataSource(
-                            DefaultDataSource.Factory(
-                                this,
-                                OkHttpDataSource.Factory(
-                                    OkHttpClient
-                                        .Builder()
-                                        .build(),
-                                ).setUserAgent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"),
+                        recordingSourceFile(
+                            playerCache,
+                            odysseyNetworkDataSource(
+                                DefaultDataSource.Factory(
+                                    this,
+                                    OkHttpDataSource.Factory(
+                                        OkHttpClient
+                                            .Builder()
+                                            .build(),
+                                    ).setUserAgent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"),
+                                ),
                             ),
                         ),
                     ),
@@ -806,7 +881,12 @@ class MusicService :
 
     private fun createDataSourceFactory(): DataSource.Factory {
         return ResolvingDataSource.Factory(createCacheDataSource()) { spec ->
-            val dataSpec = resolveOdysseyDataSpec(clubClient, spec)
+            val keyed = withPlayingCacheKey(spec, downloadCache)
+            // A radio version that's all here needs no URL, so it also plays offline.
+            if (keyed.uri.scheme == ODYSSEY_RADIO_MODE_URI_SCHEME && isFullyCached(keyed.key!!, downloadCache, playerCache)) {
+                return@Factory keyed
+            }
+            val dataSpec = resolveOdysseyDataSpec(clubClient, keyed)
             Timber.d("MusicService: DataSpec URI: ${dataSpec.uri}")
             dataSpec
         }
@@ -895,6 +975,7 @@ class MusicService :
         mediaSession.release()
         player.removeListener(this)
         player.removeListener(sleepTimer)
+        adSkipper.release()
         player.release()
         super.onDestroy()
     }
@@ -917,6 +998,9 @@ class MusicService :
         /** See [retryStream]. */
         private const val MAX_STREAM_RETRIES = 2
         private const val STREAM_RETRY_DELAY_MS = 2_000L
+
+        /** See [refetchCurrent]. */
+        private const val REFETCH_CACHE_DELAY_MS = 200L
 
         /** How long paused before the Discord connection is closed. */
         private const val DISCORD_IDLE_MS = 5 * 60_000L

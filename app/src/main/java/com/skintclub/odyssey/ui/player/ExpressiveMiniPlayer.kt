@@ -130,12 +130,9 @@ fun ExpressiveMiniPlayer(
                                 scope.launch { offsetX.snapTo(offsetX.value + drag) }
                             },
                             onDragEnd = {
-                                val player = playerConnection.player
                                 when {
-                                    offsetX.value > SwipeSkipThreshold && player.previousMediaItemIndex != -1 ->
-                                        player.seekToPreviousMediaItem()
-                                    offsetX.value < -SwipeSkipThreshold && player.nextMediaItemIndex != -1 ->
-                                        player.seekToNext()
+                                    offsetX.value > SwipeSkipThreshold -> playerConnection.swipeToPrevious()
+                                    offsetX.value < -SwipeSkipThreshold -> playerConnection.swipeToNext()
                                 }
                                 scope.launch { offsetX.animateTo(0f, spatial) }
                             },

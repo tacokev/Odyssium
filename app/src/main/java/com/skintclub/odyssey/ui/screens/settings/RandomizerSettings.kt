@@ -18,11 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -31,7 +29,7 @@ import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
-import com.skintclub.odyssey.club.ClubPlaylistOption
+import com.skintclub.odyssey.club.OdysseyLiveLibrary
 import com.skintclub.odyssey.constants.ExcludeBonusEpisodesKey
 import com.skintclub.odyssey.constants.ExcludeSubsequentPartsKey
 import com.skintclub.odyssey.constants.RandomizerListMode
@@ -66,10 +64,9 @@ fun RandomizerSettings(
     val (playOnPress, onPlayOnPressChange) = rememberPreference(RandomizerPlayOnPressKey, defaultValue = false)
     val (nonRepeating, onNonRepeatingChange) = rememberPreference(RandomizerNonRepeatingKey, defaultValue = true)
 
-    var playlists by remember { mutableStateOf<List<ClubPlaylistOption>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        playlists = clubClient.playlistsFrom(clubClient.getCachedGroupings())
-    }
+    // What the randomizer picks from, so with the playlists made in the app too.
+    val groupings by OdysseyLiveLibrary.groupings.collectAsState()
+    val playlists = remember(groupings) { clubClient.playlistsFrom(groupings.orEmpty()) }
 
     Column(
         Modifier

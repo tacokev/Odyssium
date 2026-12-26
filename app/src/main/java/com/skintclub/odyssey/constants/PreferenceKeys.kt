@@ -85,6 +85,12 @@ enum class AudioQuality {
 
 val PersistentQueueKey = booleanPreferencesKey("persistentQueue")
 val SkipSilenceKey = booleanPreferencesKey("skipSilence")
+
+/** Skip the ads in free radio episodes (see [com.skintclub.odyssey.playback.AdSkipper]). */
+val SkipAdsKey = booleanPreferencesKey("skipAds")
+
+/** Play episodes as they aired on the radio (see RadioMode.kt). */
+val RadioModeKey = booleanPreferencesKey("radioMode")
 val AudioNormalizationKey = booleanPreferencesKey("audioNormalization")
 val AutoSkipNextOnErrorKey = booleanPreferencesKey("autoSkipNextOnError")
 val StopMusicOnTaskClearKey = booleanPreferencesKey("stopMusicOnTaskClear")
@@ -397,6 +403,9 @@ val RandomizerListModeKey = stringPreferencesKey("randomizerListMode")
 val RandomizerPlaylistIdKey = stringPreferencesKey("randomizerPlaylistId")
 val RandomizerPlayOnPressKey = booleanPreferencesKey("randomizerPlayOnPress")
 val RandomizerNonRepeatingKey = booleanPreferencesKey("randomizerNonRepeating")
+
+/** The next and previous buttons go through the randomizer's list (see RandomizerButtons.kt). */
+val RandomizerButtonsKey = booleanPreferencesKey("randomizerButtons")
 
 val ClubAudioLoadModeKey = stringPreferencesKey("clubAudioLoadMode")
 

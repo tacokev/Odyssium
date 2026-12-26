@@ -4,8 +4,6 @@ package com.skintclub.odyssey.ui.screens
 
 import android.content.Context
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.text.format.DateUtils
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -124,19 +122,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.ResolvingDataSource
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.imageLoader
@@ -149,16 +134,14 @@ import com.skintclub.odyssey.audiotrivia.AudiotriviaHistory
 import com.skintclub.odyssey.audiotrivia.AudiotriviaRound
 import com.skintclub.odyssey.audiotrivia.AudiotriviaSession
 import com.skintclub.odyssey.audiotrivia.AudiotriviaVerdict
+import com.skintclub.odyssey.audiotrivia.TriviaClip
+import com.skintclub.odyssey.audiotrivia.TriviaClipPlayer
 import com.skintclub.odyssey.audiotrivia.audiotriviaAnswerOf
 import com.skintclub.odyssey.audiotrivia.audiotriviaSuggestions
 import com.skintclub.odyssey.audiotrivia.judgeAudiotriviaGuess
-import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.constants.AudiotriviaAutocompleteKey
 import com.skintclub.odyssey.constants.AudiotriviaClipSecondsKey
 import com.skintclub.odyssey.constants.AudiotriviaRequirePartKey
-import com.skintclub.odyssey.playback.odysseyNetworkDataSource
-import com.skintclub.odyssey.playback.queues.odysseyEpisodeToMediaItem
-import com.skintclub.odyssey.playback.resolveOdysseyDataSpec
 import com.skintclub.odyssey.ui.component.PreferenceEntry
 import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.ui.component.SwitchPreference
@@ -167,10 +150,6 @@ import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
-import kotlin.coroutines.resume
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -228,7 +207,14 @@ fun AudiotriviaScreen(
     val history by AudiotriviaHistory.sessions.collectAsState()
 
     val albums by viewModel.albums.collectAsState()
-    val pool = remember(albums) { viewModel.everyEpisode().filter { (it["id"] as? String).orEmpty().isNotBlank() } }
+    // Logged out, only the episodes with a radio version play in full.
+    val loggedOutEpisodeIds by viewModel.loggedOutEpisodeIds.collectAsState()
+    val pool = remember(albums, loggedOutEpisodeIds) {
+        viewModel.everyEpisode().filter { episode ->
+            val id = (episode["id"] as? String).orEmpty()
+            id.isNotBlank() && loggedOutEpisodeIds?.contains(id) != false
+        }
+    }
     // Every possible answer, for autocomplete: with or without parts, to match the setting.
     val answerNames = remember(pool, requirePart) {
         pool.map { audiotriviaAnswerOf(it).let { answer -> if (requirePart) answer.full else answer.base } }.distinct().sorted()
@@ -357,22 +343,27 @@ fun AudiotriviaScreen(
             return bag.removeFirst()
         }
         var failures = 0
+        var unsuitable = 0
         var episode = next()
         phase = Phase.LOADING
-        var start = clip.load(episode, clipMs)
+        var loaded = clip.load(episode, clipMs, radioVersion = loggedOutEpisodeIds != null)
         while (true) {
-            if (start == null) {
-                if (++failures >= 3) {
-                    feedback = "Couldn't load any clips - check your connection"
+            val ready = loaded as? TriviaClip.Ready
+            if (ready == null) {
+                if (loaded == TriviaClip.Failed) failures++ else unsuitable++
+                if (failures >= 3 || unsuitable >= 10) {
+                    feedback = if (failures >= 3) "Couldn't load any clips - check your connection" else "Couldn't find a clip to play"
                     phase = Phase.WAITING
                     return@LaunchedEffect
                 }
                 episode = next()
                 phase = Phase.LOADING
-                start = clip.load(episode, clipMs)
+                loaded = clip.load(episode, clipMs, radioVersion = loggedOutEpisodeIds != null)
                 continue
             }
+            val start = ready.startMs
             failures = 0
+            unsuitable = 0
             val answer = audiotriviaAnswerOf(episode)
             current = answer
             round++
@@ -428,11 +419,11 @@ fun AudiotriviaScreen(
             // The answer shows for a moment (a tap, or Send, cuts it short) while the next
             // clip loads behind it.
             episode = next()
-            val nextClip = async { clip.load(episode, clipMs) }
+            val nextClip = async { clip.load(episode, clipMs, radioVersion = loggedOutEpisodeIds != null) }
             val revealUntil = System.currentTimeMillis() + if (result.correct) 1100L else 1900L
             while (!revealSkipped && System.currentTimeMillis() < revealUntil) withFrameMillis { }
             if (!nextClip.isCompleted) phase = Phase.LOADING
-            start = nextClip.await()
+            loaded = nextClip.await()
         }
     }
 
@@ -584,6 +575,7 @@ fun AudiotriviaScreen(
                             phase == Phase.REVEAL && lastResult?.correct == true -> "Correct! +${lastResult?.points}"
                             phase == Phase.REVEAL -> "It was…"
                             phase == Phase.LOADING -> "Finding a clip…"
+                            phase == Phase.WAITING && loggedOutEpisodeIds?.isEmpty() == true -> "Log in or turn on Radio Mode to play"
                             phase == Phase.WAITING && feedback == null -> "Loading episodes…"
                             else -> feedback ?: "What episode is this?"
                         }
@@ -1101,69 +1093,6 @@ private fun ConfettiBurst(trigger: Int, modifier: Modifier) {
     }
 }
 
-/** The game's own player: reads a downloaded episode from the download cache, streams the
- * rest, resolving the club's URLs just like the main player does - but never touches the
- * main player's queue, mini player or history. */
-@OptIn(UnstableApi::class)
-private class TriviaClipPlayer(context: Context, downloadCache: SimpleCache) {
-    private val appContext = context.applicationContext
-    private val player: ExoPlayer = run {
-        val clubClient = ClubClient(appContext)
-        val network = odysseyNetworkDataSource(
-            DefaultDataSource.Factory(
-                appContext,
-                OkHttpDataSource.Factory(OkHttpClient()).setUserAgent(USER_AGENT),
-            ),
-        )
-        val cached = CacheDataSource.Factory()
-            .setCache(downloadCache)
-            .setUpstreamDataSourceFactory(network)
-            .setCacheWriteDataSinkFactory(null)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        val resolving = ResolvingDataSource.Factory(cached) { resolveOdysseyDataSpec(clubClient, it) }
-        ExoPlayer.Builder(appContext)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(resolving, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)),
-            )
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
-                true,
-            )
-            .build()
-    }
-
-    val position: Long get() = player.currentPosition
-    val ended: Boolean get() = player.playbackState == Player.STATE_ENDED
-    var volume: Float
-        get() = player.volume
-        set(value) { player.volume = value }
-
-    /** Loads [episode] and seeks to a random spot with room for a [clipMs] clip, ready to
-     * play; returns where the clip starts, or null if it couldn't be loaded. */
-    suspend fun load(episode: Map<String, Any>, clipMs: Long): Long? {
-        player.playWhenReady = false
-        player.volume = 0f
-        player.setMediaItem(odysseyEpisodeToMediaItem(appContext, episode))
-        player.prepare()
-        if (!player.awaitReady()) {
-            player.stop()
-            return null
-        }
-        val start = clipStart(player.duration, clipMs)
-        player.seekTo(start)
-        return if (player.awaitReady()) start else null.also { player.stop() }
-    }
-
-    fun play() = player.play()
-    fun pause() = player.pause()
-    fun stop() = player.stop()
-    fun release() = player.release()
-
-    private companion object {
-        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-    }
-}
-
 /** One row of a segmented group, like the app's info cards: round outer corners on the first
  * and last rows, small ones between. */
 private fun segmentShape(index: Int, count: Int): RoundedCornerShape {
@@ -1186,39 +1115,6 @@ private fun revealCoverRequest(context: Context, url: String): ImageRequest {
     val px = (REVEAL_COVER_DP * context.resources.displayMetrics.density).roundToInt()
     return ImageRequest.Builder(context).data(url).size(px, px).build()
 }
-
-/** A random clip start that skips the opening theme and the closing credits. */
-private fun clipStart(durationMs: Long, clipMs: Long): Long {
-    if (durationMs == C.TIME_UNSET || durationMs <= clipMs) return 0L
-    val earliest = min(60_000L, durationMs / 10)
-    val latest = durationMs - clipMs - min(75_000L, durationMs / 8)
-    return if (latest > earliest) Random.nextLong(earliest, latest) else (durationMs - clipMs) / 2
-}
-
-private suspend fun Player.awaitReady(timeoutMs: Long = 20_000): Boolean =
-    withTimeoutOrNull(timeoutMs) {
-        suspendCancellableCoroutine { cont ->
-            val main = Handler(Looper.getMainLooper())
-            val listener = object : Player.Listener {
-                fun finish(value: Boolean) {
-                    removeListener(this)
-                    if (cont.isActive) cont.resume(value)
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) finish(true)
-                }
-
-                override fun onPlayerError(error: PlaybackException) = finish(false)
-            }
-            cont.invokeOnCancellation { main.post { removeListener(listener) } }
-            when {
-                playerError != null -> cont.resume(false)
-                playbackState == Player.STATE_READY -> cont.resume(true)
-                else -> addListener(listener)
-            }
-        }
-    } ?: false
 
 private fun View.confirm() {
     performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)

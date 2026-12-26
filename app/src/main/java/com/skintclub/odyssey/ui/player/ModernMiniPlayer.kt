@@ -137,13 +137,9 @@ fun ModernMiniPlayer(
                             onHorizontalDrag = { _, dragAmount -> offsetX += dragAmount },
                             onDragEnd = {
                                 if (offsetX > 300) {
-                                    if (playerConnection.player.previousMediaItemIndex != -1) {
-                                        playerConnection.player.seekToPreviousMediaItem()
-                                    }
+                                    playerConnection.swipeToPrevious()
                                 } else if (offsetX < -300) {
-                                    if (playerConnection.player.nextMediaItemIndex != -1) {
-                                        playerConnection.player.seekToNext()
-                                    }
+                                    playerConnection.swipeToNext()
                                 }
                                 offsetX = 0f
                             },
