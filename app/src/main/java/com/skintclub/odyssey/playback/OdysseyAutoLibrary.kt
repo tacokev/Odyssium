@@ -12,12 +12,21 @@ import com.skintclub.odyssey.constants.ClubViewerIdKey
 import com.skintclub.odyssey.constants.ClubAccessTokenKey
 import com.skintclub.odyssey.constants.ExcludeBonusEpisodesKey
 import com.skintclub.odyssey.constants.RadioModeKey
+import com.skintclub.odyssey.constants.RandomizerListMode
+import com.skintclub.odyssey.constants.RandomizerListModeKey
+import com.skintclub.odyssey.constants.RandomizerNonRepeatingKey
+import com.skintclub.odyssey.constants.RandomizerPlaylistIdKey
 import com.skintclub.odyssey.constants.ExcludeSubsequentPartsKey
+import com.skintclub.odyssey.extensions.toEnum
+import com.skintclub.odyssey.playback.queues.OdysseyQueue
+import com.skintclub.odyssey.playback.queues.Queue
 import com.skintclub.odyssey.playback.queues.isBonusEpisode
 import com.skintclub.odyssey.playback.queues.isSubsequentPart
 import com.skintclub.odyssey.utils.dataStore
 import com.skintclub.odyssey.viewmodels.albumNumberOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /** An album as Android Auto lists it. */
 class AutoAlbum(val name: String, val imageUrl: String?, val episodes: List<Map<String, Any>>)
@@ -95,6 +104,32 @@ class OdysseyAutoLibrary(
             .randomOrNull() ?: return null
         return AutoPlayable(album.name, album.episodes, index)
     }
+
+    /** The randomizer's next pick, with all its settings. For the main thread, as [Randomizer] is. */
+    suspend fun pickForRandomizer(): Pair<String, Int>? {
+        val (albums, filter, nonRepeating) = withContext(Dispatchers.IO) {
+            val prefs = context.dataStore.data.first()
+            val all = groupings()
+            val listMode = prefs[RandomizerListModeKey].toEnum(RandomizerListMode.OFF)
+            val filter = RandomizerFilter(
+                excludeBonusEpisodes = prefs[ExcludeBonusEpisodesKey] ?: true,
+                excludeSubsequentParts = prefs[ExcludeSubsequentPartsKey] ?: true,
+                listMode = listMode,
+                listEpisodeIds = prefs[RandomizerPlaylistIdKey]
+                    ?.takeIf { listMode != RandomizerListMode.OFF && it.isNotBlank() }
+                    ?.let { clubClient.playlistEpisodeIds(all, it) },
+                playableIds = loggedOutEpisodeIds(
+                    context,
+                    loggedIn = prefs[ClubAccessTokenKey] != null,
+                    radioMode = prefs[RadioModeKey] ?: false,
+                ),
+            )
+            Triple(albums(all).map { it.name to it.episodes }, filter, prefs[RandomizerNonRepeatingKey] ?: true)
+        }
+        return Randomizer.pick(albums, filter, nonRepeating)
+    }
+
+    fun queueOf(episodes: List<Map<String, Any>>, index: Int): Queue = OdysseyQueue(context, episodes, index)
 
     /**
      * What a spoken request names ("the vault", "episode 100", "liked episodes", an album or

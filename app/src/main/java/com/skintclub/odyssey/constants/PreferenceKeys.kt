@@ -406,6 +406,9 @@ val RandomizerPlaylistIdKey = stringPreferencesKey("randomizerPlaylistId")
 val RandomizerPlayOnPressKey = booleanPreferencesKey("randomizerPlayOnPress")
 val RandomizerNonRepeatingKey = booleanPreferencesKey("randomizerNonRepeating")
 
+/** The next and previous buttons go through the randomizer's list (see RandomizerButtons.kt). */
+val RandomizerButtonsKey = booleanPreferencesKey("randomizerButtons")
+
 val ClubAudioLoadModeKey = stringPreferencesKey("clubAudioLoadMode")
 
 enum class ClubAudioLoadMode {

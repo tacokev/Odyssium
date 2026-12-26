@@ -368,6 +368,8 @@
     <string name="stop_music_on_task_clear">Stop music on task clear</string>
     <string name="seek_buttons">Seek buttons</string>
     <string name="seek_off">Off</string>
+    <string name="randomizer_buttons">Next/Previous for Randomizer</string>
+    <string name="randomizer_buttons_desc">The next and previous track buttons go to the next or previous episode in the randomizer\'s list, instead of the queue</string>
     <string name="bluetooth_seek_buttons">Bluetooth buttons seek</string>
     <string name="bluetooth_seek_buttons_desc">Next and previous on headphones, speakers, car stereos and smartwatches fast forward and rewind instead of skipping the episode</string>
     <string name="bluetooth_rewind">Rewind</string>

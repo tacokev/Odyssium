@@ -999,6 +999,7 @@ class MainActivity : ComponentActivity() {
                                             randomizerNonRepeating,
                                         ) ?: return@FloatingActionButton
                                     randomizerDiceFace = (1..6).random()
+                                    odysseyViewModel.recordRandomPick(albumName, episodeIndex)
                                     if (randomizerPlayOnPress) {
                                         val album = odysseyAlbums.find { it.name == albumName }
                                         if (album != null && album.episodes.getOrNull(episodeIndex) != null) {
@@ -1011,7 +1012,6 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     } else {
-                                        odysseyViewModel.recordRandomPick(albumName, episodeIndex)
                                         openRandomizerPick(albumName to episodeIndex)
                                     }
                                 },

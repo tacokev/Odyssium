@@ -53,6 +53,7 @@ import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.AIOClient
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
+import com.skintclub.odyssey.constants.RandomizerButtonsKey
 import com.skintclub.odyssey.constants.*
 import android.net.Uri
 import com.skintclub.odyssey.playback.queues.chosenArtwork
@@ -136,6 +137,9 @@ class MusicService :
     private val clubClient by lazy { ClubClient(this) }
 
     private lateinit var connectivityManager: ConnectivityManager
+
+    lateinit var randomizerButtons: RandomizerButtons
+        private set
 
     private var currentQueue: Queue = EmptyQueue
     var queueTitle: String? = null
@@ -235,11 +239,12 @@ class MusicService :
             toggleLike = ::toggleLike
             toggleLibrary = ::toggleLibrary
         }
+        randomizerButtons = RandomizerButtons(player, OdysseyAutoLibrary(this, mediaLibrarySessionCallback.downloadUtil), { scope }, ::playQueue)
         mediaSession =
             MediaLibrarySession
                 .Builder(
                     this,
-                    HeadsetSeekButtons.wrap(this, player) { if (::mediaSession.isInitialized) mediaSession else null },
+                    HeadsetSeekButtons.wrap(this, randomizerButtons.sessionPlayer) { if (::mediaSession.isInitialized) mediaSession else null },
                     mediaLibrarySessionCallback,
                 )
                 .setSessionActivity(
@@ -290,6 +295,11 @@ class MusicService :
                 mediaLibrarySessionCallback.refreshNotificationCommands(mediaSession)
                 updateNotification()
             }
+
+        dataStore.data
+            .map { it[RandomizerButtonsKey] ?: false }
+            .distinctUntilChanged()
+            .collect(scope) { randomizerButtons.setEnabled(it) }
 
         dataStore.data
             .map { it[SkipSilenceKey] ?: false }
@@ -460,7 +470,7 @@ class MusicService :
     fun playQueue(
         queue: Queue,
         playWhenReady: Boolean = true,
-    ) {
+    ): Job {
         if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main) + Job()
         currentQueue = queue
         queueTitle = null
@@ -470,7 +480,7 @@ class MusicService :
             player.prepare()
             player.playWhenReady = playWhenReady
         }
-        scope.launch(SilentHandler) {
+        return scope.launch(SilentHandler) {
             val initialStatus =
                 withContext(Dispatchers.IO) {
                     queue.getInitialStatus()

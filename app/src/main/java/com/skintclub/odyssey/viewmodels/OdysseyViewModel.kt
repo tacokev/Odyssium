@@ -56,11 +56,12 @@ import com.skintclub.odyssey.constants.RandomizerPlaylistIdKey
 import com.skintclub.odyssey.constants.SyncPlaylistsToClubKey
 import com.skintclub.odyssey.extensions.toEnum
 import com.skintclub.odyssey.di.PlayerCache
+import com.skintclub.odyssey.playback.Randomizer
+import com.skintclub.odyssey.playback.RandomizerFilter
 import com.skintclub.odyssey.playback.loggedOutEpisodeIds
 import com.skintclub.odyssey.playback.DownloadUtil
 import com.skintclub.odyssey.playback.ExoDownloadService
 import com.skintclub.odyssey.playback.queues.isBonusEpisode
-import com.skintclub.odyssey.playback.queues.isSubsequentPart
 import com.skintclub.odyssey.utils.dataStore
 import com.skintclub.odyssey.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -90,9 +91,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
-
-/** How many random episode pages the randomizer's previous/next buttons remember. */
-private const val RANDOMIZER_HISTORY_LIMIT = 100
 
 @HiltViewModel
 class OdysseyViewModel @Inject constructor(
@@ -496,41 +494,6 @@ class OdysseyViewModel @Inject constructor(
         withContext(Dispatchers.IO) { VideoShelvesSnapshot.save(getApplication(), shelves) }
     }
 
-    /** The exact filter combination a [nonRepeatingBag] was built from; a call with a
-     * different combination invalidates the bag immediately instead of finishing it out. */
-    private data class RandomizerFilter(
-        val excludeBonusEpisodes: Boolean,
-        val excludeSubsequentParts: Boolean,
-        val listMode: RandomizerListMode,
-        val playlistId: String?,
-        val playableIds: Set<String>?,
-    )
-
-    /** The shuffled, not-yet-served pool backing "Non-Repeating Randomizer": every eligible
-     * (album, episode index) pair for [nonRepeatingBagFilter], consumed from the end until
-     * empty, then rebuilt fresh (episodes can repeat across cycles, just not within one). */
-    private var nonRepeatingBag: MutableList<Pair<OdysseyAlbum, Int>> = mutableListOf()
-    private var nonRepeatingBagFilter: RandomizerFilter? = null
-
-    private fun isEligibleEpisode(
-        episode: Map<String, Any>,
-        excludeBonusEpisodes: Boolean,
-        excludeSubsequentParts: Boolean,
-        listMode: RandomizerListMode,
-        listEpisodeIds: Set<String>?,
-        playableIds: Set<String>?,
-    ): Boolean {
-        val passesBonus = !excludeBonusEpisodes || !isBonusEpisode(episode)
-        val passesParts = !excludeSubsequentParts || !isSubsequentPart(episode)
-        val passesList = when {
-            listEpisodeIds == null -> true
-            listMode == RandomizerListMode.WHITELIST -> (episode["id"] as? String) in listEpisodeIds
-            else -> (episode["id"] as? String) !in listEpisodeIds
-        }
-        val isPlayable = playableIds == null || (episode["id"] as? String) in playableIds
-        return passesBonus && passesParts && passesList && isPlayable
-    }
-
     /** Picks an eligible episode per the randomizer settings. Returns the album name and an
      * index into that album's full, unfiltered episode list, so bonus episodes stay visible
      * when browsing even when the randomizer setting excludes them from being picked. Null
@@ -541,55 +504,34 @@ class OdysseyViewModel @Inject constructor(
      * playlist's episodes from being picked, WHITELIST restricts picks to only that
      * playlist's episodes. A blank/unresolved [playlistId] is treated like [RandomizerListMode.OFF]
      * (no restriction) rather than picking nothing, since it means the setting isn't fully
-     * configured yet.
-     *
-     * [nonRepeating] switches from an independent random pick every time (a random album,
-     * weighted equally regardless of episode count, then a random episode within it) to
-     * drawing from [nonRepeatingBag] so the same episode can't repeat until every other
-     * eligible episode has been served at least once. */
+     * configured yet. For [nonRepeating], see [Randomizer.pick]. */
     fun pickRandomEpisode(
         excludeBonusEpisodes: Boolean,
         excludeSubsequentParts: Boolean,
         listMode: RandomizerListMode,
         playlistId: String?,
         nonRepeating: Boolean,
-    ): Pair<String, Int>? {
-        val listEpisodeIds = if (listMode != RandomizerListMode.OFF && !playlistId.isNullOrBlank()) {
-            clubClient.playlistEpisodeIds(groupings.value, playlistId)
-        } else {
-            null
-        }
-        val playableIds = loggedOutEpisodeIds.value
+    ): Pair<String, Int>? =
+        Randomizer.pick(
+            albums = _albums.value.map { it.name to it.episodes },
+            filter = randomizerFilter(excludeBonusEpisodes, excludeSubsequentParts, listMode, playlistId),
+            nonRepeating = nonRepeating,
+        )
 
-        if (!nonRepeating) {
-            val eligibleAlbums = _albums.value.mapNotNull { album ->
-                val eligibleIndices = album.episodes.indices.filter { index ->
-                    isEligibleEpisode(album.episodes[index], excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds, playableIds)
-                }
-                eligibleIndices.takeIf { it.isNotEmpty() }?.let { album to it }
-            }
-            val (album, indices) = eligibleAlbums.randomOrNull() ?: return null
-            return album.name to indices.random()
-        }
-
-        val filter = RandomizerFilter(excludeBonusEpisodes, excludeSubsequentParts, listMode, playlistId, playableIds)
-        if (filter != nonRepeatingBagFilter || nonRepeatingBag.isEmpty()) {
-            nonRepeatingBag = _albums.value
-                .flatMap { album ->
-                    album.episodes.indices
-                        .filter { index ->
-                            isEligibleEpisode(album.episodes[index], excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds, playableIds)
-                        }
-                        .map { index -> album to index }
-                }
-                .shuffled()
-                .toMutableList()
-            nonRepeatingBagFilter = filter
-        }
-        if (nonRepeatingBag.isEmpty()) return null
-        val (album, index) = nonRepeatingBag.removeAt(nonRepeatingBag.lastIndex)
-        return album.name to index
-    }
+    private fun randomizerFilter(
+        excludeBonusEpisodes: Boolean,
+        excludeSubsequentParts: Boolean,
+        listMode: RandomizerListMode,
+        playlistId: String?,
+    ) = RandomizerFilter(
+        excludeBonusEpisodes = excludeBonusEpisodes,
+        excludeSubsequentParts = excludeSubsequentParts,
+        listMode = listMode,
+        listEpisodeIds = playlistId
+            ?.takeIf { listMode != RandomizerListMode.OFF && it.isNotBlank() }
+            ?.let { clubClient.playlistEpisodeIds(groupings.value, it) },
+        playableIds = loggedOutEpisodeIds.value,
+    )
 
     /** Every album episode except bonus content (like the randomizer leaves out), in album
      * order, for Settings > Storage > Bulk Download. */
@@ -603,54 +545,18 @@ class OdysseyViewModel @Inject constructor(
         val excludeSubsequentParts = dataStore.get(ExcludeSubsequentPartsKey, true)
         val listMode = dataStore.get(RandomizerListModeKey).toEnum(RandomizerListMode.OFF)
         val playlistId = dataStore.get(RandomizerPlaylistIdKey, "")
-        val listEpisodeIds = if (listMode != RandomizerListMode.OFF && playlistId.isNotBlank()) {
-            clubClient.playlistEpisodeIds(groupings.value, playlistId)
-        } else {
-            null
-        }
-        val playableIds = loggedOutEpisodeIds.value
-        return baseAlbums.flatMap { it.episodes }.filter {
-            isEligibleEpisode(it, excludeBonusEpisodes, excludeSubsequentParts, listMode, listEpisodeIds, playableIds)
-        }
+        val filter = randomizerFilter(excludeBonusEpisodes, excludeSubsequentParts, listMode, playlistId)
+        return baseAlbums.flatMap { it.episodes }.filter(filter::allows)
     }
 
-    /** The random episode pages opened this session (album name, episode index), oldest
-     * first, and which one is showing - like a browser's history, but only for the
-     * randomizer, so the system back button still leaves the details page in one press. */
-    data class RandomizerHistory(
-        val picks: List<Pair<String, Int>> = emptyList(),
-        val position: Int = -1,
-        /** Goes up by one with every fresh pick (and never for moving between picks), so the
-         * randomizer page can tell a dice press from a swipe. */
-        val pickCount: Int = 0,
-    ) {
-        val current: Pair<String, Int>? get() = picks.getOrNull(position)
-        val canGoBack: Boolean get() = position > 0
-        val canGoForward: Boolean get() = position < picks.lastIndex
-    }
+    /** The random episode pages opened this session, and which one is showing. */
+    val randomizerHistory = Randomizer.history
 
-    private val _randomizerHistory = MutableStateFlow(RandomizerHistory())
-    val randomizerHistory = _randomizerHistory.asStateFlow()
+    /** Records a fresh randomizer pick as the current page. */
+    fun recordRandomPick(albumName: String, episodeIndex: Int) = Randomizer.record(albumName to episodeIndex)
 
-    /** Records a fresh randomizer pick as the current page. Anything that was ahead of the
-     * current page (after going back) is dropped, and only the newest
-     * [RANDOMIZER_HISTORY_LIMIT] picks are kept. */
-    fun recordRandomPick(albumName: String, episodeIndex: Int) {
-        val history = _randomizerHistory.value
-        val picks = (history.picks.take(history.position + 1) + (albumName to episodeIndex))
-            .takeLast(RANDOMIZER_HISTORY_LIMIT)
-        _randomizerHistory.value = RandomizerHistory(picks, picks.lastIndex, history.pickCount + 1)
-    }
-
-    /** Makes the pick at [position] the current page, as the randomizer pager settles on it.
-     * Doesn't touch the non-repeating bag: going back to an episode doesn't make it eligible
-     * again. */
-    fun setRandomizerPosition(position: Int) {
-        val history = _randomizerHistory.value
-        if (position in history.picks.indices && position != history.position) {
-            _randomizerHistory.value = history.copy(position = position)
-        }
-    }
+    /** Makes the pick at [position] the current page, as the randomizer pager settles on it. */
+    fun setRandomizerPosition(position: Int) = Randomizer.moveTo(position, fromPage = true)
 
     /** Likes/unlikes an episode with the club, then updates local state to match so every
      * screen showing that episode (its album, any playlist it's in, Liked) reflects the new
@@ -1022,8 +928,7 @@ class OdysseyViewModel @Inject constructor(
         _groupings.value = newGroupings
         // Freshly fetched content may have changed what's eligible, so let the next pick
         // rebuild the bag from scratch rather than finishing out one built from old data.
-        nonRepeatingBag = mutableListOf()
-        nonRepeatingBagFilter = null
+        Randomizer.emptyBag()
         applyEpisodes(clubClient.albumEpisodesFrom(newGroupings))
     }
 
