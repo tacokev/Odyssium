@@ -91,9 +91,7 @@ fun odysseyEpisodeToMediaMetadata(
     episode: Map<String, Any>,
     showEpisodeNumber: Boolean? = null,
 ): MediaMetadata {
-    val artUrl =
-        (episode["image_large"] as? String)?.takeIf { it.isNotBlank() }
-            ?: (episode["image_medium"] as? String)?.takeIf { it.isNotBlank() }
+    val artUrl = odysseyEpisodeCoverUrl(episode)
     val id = episode["id"] as? String ?: episode["download_url"] as? String ?: ""
     // Today an episode's containing grouping is always its Album, but other grouping types
     // (playlists, themes) may become browsable later - if an episode ever appears without an
@@ -115,6 +113,11 @@ fun odysseyEpisodeToMediaMetadata(
         description = extractDescription(episode),
     )
 }
+
+/** [episode]'s cover in the player: its album's where it has one. */
+fun odysseyEpisodeCoverUrl(episode: Map<String, Any>): String? =
+    (episode["image_large"] as? String)?.takeIf { it.isNotBlank() }
+        ?: (episode["image_medium"] as? String)?.takeIf { it.isNotBlank() }
 
 /** The cover to show for [episode] in a scrolling list/grid. Prefers the album's own cover
  * (~400px): every episode in an album shares that one URL, so it's downloaded and decoded once

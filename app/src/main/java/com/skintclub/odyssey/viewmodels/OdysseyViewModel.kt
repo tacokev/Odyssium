@@ -43,6 +43,7 @@ import com.skintclub.odyssey.club.SilentLoginResult
 import com.skintclub.odyssey.club.tryLoginSilently
 import com.skintclub.odyssey.constants.AutoLoginKey
 import com.skintclub.odyssey.constants.AlternateHomeKey
+import com.skintclub.odyssey.constants.HomeHiddenSectionsKey
 import com.skintclub.odyssey.playback.LocalEpisodeProgress
 import com.skintclub.odyssey.db.eventsForCurrentProfile
 import com.skintclub.odyssey.db.MusicDatabase
@@ -175,14 +176,20 @@ class OdysseyViewModel @Inject constructor(
      * and the refresh that follows finishing, or for good if that refresh fails). */
     private val groupingsViewerId = MutableStateFlow<String?>(null)
 
-    /** The selected profile's listening on the club, for History. */
-    val clubHistory = combine(
+    /** [clubHistory], or null while it isn't known: the library is still being read, or was
+     * fetched for another profile. */
+    private val knownClubHistory = combine(
         searchIndex,
         groupingsViewerId,
         application.dataStore.data.map { it[ClubViewerIdKey] }.distinctUntilChanged(),
     ) { index, fetchedFor, selected ->
-        if (fetchedFor == null || fetchedFor != selected) ClubHistory.EMPTY else buildClubHistory(_groupings.value, index)
+        if (index.episodes.isEmpty() || fetchedFor == null || fetchedFor != selected) null else buildClubHistory(_groupings.value, index)
     }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The selected profile's listening on the club, for History. */
+    val clubHistory = knownClubHistory
+        .map { it ?: ClubHistory.EMPTY }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClubHistory.EMPTY)
 
     /** Every comic series from the club's arc index (see [fetchIndexedComicSeries]), as last
@@ -215,27 +222,55 @@ class OdysseyViewModel @Inject constructor(
      * videos and comics. */
     val homeFeed = combine(fetchedHomeFeed, comicSeries) { feed, comics ->
         val comicIds = comics.flatMapTo(HashSet()) { series -> series.contentList.map { it.id } }
-        val listed = feed.newContent
-            .mapNotNull { content -> newContentKind(content, comicIds)?.let { content to it } }
-            .take(HOME_NEW_CONTENT_COUNT)
-        feed.copy(newContent = listed.map { it.first }, kinds = listed.associate { (content, kind) -> content.id to kind })
+        feed.listed(comicIds)
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, HomeFeed())
 
+    /** The alternate Home page's rows as last saved, and the profile they're for. Null when there
+     * are none, or the page is off. */
+    private val lastLaunchShelves = viewModelScope.async(Dispatchers.IO) {
+        if (application.dataStore.data.first()[AlternateHomeKey] == true) HomeShelvesSnapshot.load(application) else null
+    }
+
     /** The alternate Home page's other rows (see [buildHomeShelves]). Only worked out while the
-     * page is showing, but kept after, so coming back to it finds the same rows in place. */
+     * page is showing, but kept after, so coming back to it finds the same rows in place. Until
+     * the library has been read they're the ones from the last launch (see
+     * [HomeShelvesSnapshot]). */
     val homeShelves = combine(
         homeFeed,
         searchIndex,
         albums,
         database.eventsForCurrentProfile(application),
-        combine(clubHistory, LocalEpisodeProgress.forCurrentProfile(application)) { club, local ->
-            mergeProgress(club.progress, local)
-        },
-    ) { feed, index, albums, events, progress ->
-        buildHomeShelves(feed, index, albums, events, progress)
+        combine(knownClubHistory, LocalEpisodeProgress.forCurrentProfile(application), selectedViewerId, ::Triple),
+    ) { feed, index, albums, events, (club, local, viewerId) ->
+        val saved = lastLaunchShelves.await()?.takeIf { it.first == viewerId }?.second
+        if (saved != null && (index.episodes.isEmpty() || albums.isEmpty())) {
+            return@combine savedHomeShelves(feed, saved, local)
+        }
+        // The club's progress follows a moment after the library; the saved rows' stands in.
+        val clubProgress = club?.progress ?: saved?.continueProgress.orEmpty()
+        val shelves = buildHomeShelves(feed, index, albums, events, mergeProgress(clubProgress, local))
+        if (club != null && viewerId != null && albums.isNotEmpty()) saveHomeShelves(viewerId, shelves)
+        shelves
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeShelves())
+
+    /** The rows [saveHomeShelves] last wrote, and for which profile. */
+    private var lastSavedShelves: Pair<String, HomeShelves>? = null
+
+    /** Saves [shelves] for the next launch if they've changed. How far each episode got doesn't
+     * count: it changes all the time while listening, and the next launch adds it back from
+     * [LocalEpisodeProgress]. */
+    private suspend fun saveHomeShelves(viewerId: String, shelves: HomeShelves) {
+        val noProgress = EpisodeProgress(completed = false, positionMs = 0, lengthMs = 0)
+        val comparable = viewerId to shelves.copy(
+            featured = emptyList(),
+            continueListening = shelves.continueListening.map { it.copy(progress = noProgress) },
+        )
+        if (comparable == lastSavedShelves) return
+        lastSavedShelves = comparable
+        withContext(Dispatchers.IO) { HomeShelvesSnapshot.save(getApplication(), viewerId, shelves) }
+    }
 
     private val alternateHome = application.dataStore.data
         .map { it[AlternateHomeKey] == true }
@@ -251,10 +286,10 @@ class OdysseyViewModel @Inject constructor(
     }
 
     /** The Home screen's category tiles. Seeded from [HomeTilesSnapshot] so they (and their
-     * covers, prefetched right here) are ready on a cold start before the full grouping cache
-     * has even been parsed; recomputed and re-saved whenever the groupings change. */
+     * covers, prefetched in [prefetchStartupCovers]) are ready on a cold start before the full
+     * grouping cache has even been parsed; recomputed and re-saved whenever the groupings change. */
     private val _homeCategories = MutableStateFlow(
-        HomeTilesSnapshot.load(application).orEmpty().also { prefetchHomeCovers(it) },
+        HomeTilesSnapshot.load(application).orEmpty(),
     )
     val homeCategories = _homeCategories.asStateFlow()
 
@@ -278,6 +313,7 @@ class OdysseyViewModel @Inject constructor(
     private var baseAlbums: List<OdysseyAlbum> = emptyList()
 
     init {
+        prefetchStartupCovers()
         // Shares what the app shows (likes included, which only reach the grouping cache at
         // the next refresh) with Android Auto, which otherwise reads the cache.
         viewModelScope.launch {
@@ -1062,6 +1098,27 @@ class OdysseyViewModel @Inject constructor(
         val context = getApplication<Application>()
         categories.flatMap { it.imageUrls }.forEach { url ->
             context.imageLoader.enqueue(homeCollageCoverRequest(context, url))
+        }
+    }
+
+    /** Gets the Home page's covers into memory as the app opens. The alternate page's rows go
+     * before the category tiles, which it has at the bottom. */
+    private fun prefetchStartupCovers() {
+        val context = getApplication<Application>()
+        val categories = _homeCategories.value
+        if (selectedViewerId.value == null || !context.dataStore.get(AlternateHomeKey, false)) {
+            prefetchHomeCovers(categories)
+            return
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            val hidden = context.dataStore.data.first()[HomeHiddenSectionsKey].orEmpty()
+            val saved = lastLaunchShelves.await()?.takeIf { it.first == selectedViewerId.value }?.second ?: HomeShelves()
+            // Which articles are comics only changes their labels, not what's listed.
+            val feed = fetchedHomeFeed.value.listed(comicIds = emptySet())
+            val local = LocalEpisodeProgress.forCurrentProfile(context).first()
+            homeRowCoverRequests(context, feed, savedHomeShelves(feed, saved, local), hidden)
+                .forEach { context.imageLoader.enqueue(it) }
+            if (HomeSection.Browse.id !in hidden) prefetchHomeCovers(categories)
         }
     }
 

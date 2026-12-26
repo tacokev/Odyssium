@@ -80,6 +80,8 @@ import com.skintclub.odyssey.viewmodels.HomeFeed
 import com.skintclub.odyssey.viewmodels.HomeSection
 import com.skintclub.odyssey.viewmodels.HomeShelves
 import com.skintclub.odyssey.viewmodels.OdysseySearchEpisode
+import com.skintclub.odyssey.viewmodels.homeBannerRequest
+import com.skintclub.odyssey.viewmodels.homePosterRequest
 import com.skintclub.odyssey.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -334,9 +336,7 @@ private fun FeaturedPoster(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val request = remember(episode.imageUrl) {
-        ImageRequest.Builder(context).data(episode.imageUrl).crossfade(true).build()
-    }
+    val request = remember(episode.imageUrl) { homePosterRequest(context, episode.imageUrl) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -443,6 +443,7 @@ private fun Banners(
     onClick: (ClubBanner) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val pagerState = rememberPagerState { banners.size }
     LaunchedEffect(pagerState, banners.size) {
         if (banners.size < 2) return@LaunchedEffect
@@ -466,7 +467,7 @@ private fun Banners(
             ) { page ->
                 val banner = banners[page]
                 AsyncImage(
-                    model = banner.imageUrl,
+                    model = remember(banner.imageUrl) { homeBannerRequest(context, banner.imageUrl) },
                     contentDescription = "Club banner",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

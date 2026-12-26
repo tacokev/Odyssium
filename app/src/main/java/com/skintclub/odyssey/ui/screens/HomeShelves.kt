@@ -47,18 +47,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubContent
 import com.skintclub.odyssey.playback.queues.odysseyEpisodeToMediaMetadata
 import com.skintclub.odyssey.ui.component.episodeProgressText
 import com.skintclub.odyssey.ui.theme.capsuleColor
 import com.skintclub.odyssey.ui.utils.carouselCaption
-import com.skintclub.odyssey.ui.utils.coverThumbCacheKey
 import com.skintclub.odyssey.viewmodels.AlbumEpisode
 import com.skintclub.odyssey.viewmodels.ContinueEpisode
 import com.skintclub.odyssey.viewmodels.NewContentKind
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel.OdysseyAlbum
+import com.skintclub.odyssey.viewmodels.homeNewContentRequest
+import com.skintclub.odyssey.viewmodels.homeShelfCoverRequest
+import com.skintclub.odyssey.viewmodels.homeThumbnailUrl
 import com.skintclub.odyssey.viewmodels.publishedLabel
 
 // The alternate Home page's rows.
@@ -154,10 +155,8 @@ fun NewContentCarousel(
         modifier = Modifier.fillMaxWidth().height(250.dp),
     ) { index ->
         val content = contents.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
-        val thumbnail = content.thumbnailMedium?.takeIf { it.isNotBlank() } ?: content.thumbnailSmall
-        val request = remember(thumbnail) {
-            ImageRequest.Builder(context).data(thumbnail).size(600, 600).build()
-        }
+        val thumbnail = content.homeThumbnailUrl
+        val request = remember(thumbnail) { homeNewContentRequest(context, thumbnail) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -223,10 +222,8 @@ fun EpisodeShelf(
     LazyRow(contentPadding = ShelfPadding, horizontalArrangement = Arrangement.spacedBy(ShelfSpacing)) {
         items(episodes, key = { "${it.album.name}/${it.index}" }) { item ->
             val metadata = remember(item) { odysseyEpisodeToMediaMetadata(context, item.episode, showEpisodeNumber = false) }
-            // The episode's own art where it has some, the album cover otherwise.
-            val cover = (item.episode["image_medium"] as? String)?.takeIf { it.isNotBlank() } ?: metadata.thumbnailUrl
             ShelfCard(
-                imageUrl = cover,
+                imageUrl = item.coverUrl,
                 title = metadata.title,
                 subtitle = item.album.name,
                 onClick = { navController.navigate("odyssey_episode/${Uri.encode(item.album.name)}/${item.index}") },
@@ -266,14 +263,7 @@ private fun ShelfCard(
     belowCover: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val request = remember(imageUrl) {
-        ImageRequest.Builder(context)
-            .data(imageUrl)
-            .size(320, 320)
-            // An album's page shows this bitmap while its own full-size cover loads.
-            .apply { if (imageUrl != null) memoryCacheKey(coverThumbCacheKey(imageUrl)) }
-            .build()
-    }
+    val request = remember(imageUrl) { homeShelfCoverRequest(context, imageUrl) }
     Column(
         modifier = Modifier
             .width(width)

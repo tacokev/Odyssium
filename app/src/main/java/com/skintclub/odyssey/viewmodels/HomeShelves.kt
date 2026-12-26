@@ -32,6 +32,11 @@ data class ContinueEpisode(
 /** An episode in its album. */
 data class AlbumEpisode(val album: OdysseyAlbum, val index: Int) {
     val episode get() = album.episodes[index]
+
+    /** The episode's own art where it has some, the album cover otherwise. */
+    val coverUrl: String?
+        get() = listOf("image_medium", "image_large")
+            .firstNotNullOfOrNull { key -> (episode[key] as? String)?.takeIf(String::isNotBlank) }
 }
 
 private const val FEATURED_COUNT = 5
@@ -59,6 +64,25 @@ fun buildHomeShelves(
         forYou = albumsForYou(albums, playTime),
     )
 }
+
+/** The rows for a cold start, before the library has been read: [saved]'s, from the last launch,
+ * with what's been listened to since ([local]). */
+fun savedHomeShelves(
+    feed: HomeFeed,
+    saved: HomeShelves,
+    local: Map<String, EpisodeProgress>,
+): HomeShelves = saved.copy(
+    // Without a feed yet, better none than ones it replaces a moment later.
+    featured = featuredEpisodes(feed, latest = emptyList()),
+    continueListening = continueListening(
+        episodeById = saved.continueListening.associate { it.id to it.episode },
+        progress = mergeProgress(saved.continueProgress, local),
+    ),
+)
+
+/** How far the profile got into each Continue listening episode. */
+val HomeShelves.continueProgress: Map<String, EpisodeProgress>
+    get() = continueListening.associate { it.id to it.progress }
 
 private fun EpisodeProgress.isUnderway() =
     !completed && positionMs >= CONTINUE_MIN_POSITION_MS && fraction < CONTINUE_MAX_FRACTION
