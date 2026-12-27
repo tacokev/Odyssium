@@ -75,9 +75,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
 
-const val ODYSSEY_CONTENT_ROUTE = "odyssey_content/{contentId}"
+const val ODYSSEY_CONTENT_ROUTE = "odyssey_content/{contentId}?startMs={startMs}"
 
-fun odysseyContentRoute(contentId: String) = "odyssey_content/${Uri.encode(contentId)}"
+fun odysseyContentRoute(contentId: String, startMs: Long = 0L) = "odyssey_content/${Uri.encode(contentId)}?startMs=$startMs"
 
 /**
  * The details page for content that isn't an album episode - a podcast, an article (a blog
@@ -90,6 +90,7 @@ fun OdysseyContentDetailsScreen(
     navController: NavController,
     viewModel: OdysseyViewModel,
     contentId: String,
+    startMs: Long = 0L,
 ) {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
@@ -255,7 +256,7 @@ fun OdysseyContentDetailsScreen(
                             stringResource(R.string.play),
                             onClick = {
                                 queue?.let { (episodes, index) ->
-                                    playerConnection?.playQueue(OdysseyQueue(context, episodes, index))
+                                    playerConnection?.playQueue(OdysseyQueue(context, episodes, index, startPositionMs = startMs))
                                 }
                             },
                             enabled = queue != null,

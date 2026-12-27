@@ -106,6 +106,8 @@ class VideoPlayerActivity : ComponentActivity() {
             shelfTitle = intent.getStringExtra(EXTRA_SHELF_TITLE).orEmpty(),
             videos = videos,
             startIndex = intent.getIntExtra(EXTRA_START_INDEX, 0),
+            startPositionMs = intent.getLongExtra(EXTRA_START_POSITION, 0L),
+            playWhenReady = intent.getBooleanExtra(EXTRA_PLAY_WHEN_READY, true),
         )
 
         viewModel.player.addListener(object : Player.Listener {
@@ -211,16 +213,28 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_VIDEOS = "videos"
         private const val EXTRA_SHELF_TITLE = "shelf_title"
         private const val EXTRA_START_INDEX = "start_index"
+        private const val EXTRA_START_POSITION = "start_position"
+        private const val EXTRA_PLAY_WHEN_READY = "play_when_ready"
 
         private val gson = Gson()
         private val videoListType = object : TypeToken<List<VideoItem>>() {}.type
 
-        /** Plays [videos] from [startIndex], stepping on through the rest. */
-        fun intent(context: Context, shelfTitle: String, videos: List<ClubContent>, startIndex: Int): Intent =
+        /** Plays [videos] from [startIndex], stepping on through the rest. The first one starts
+         * [startPositionMs] in, and paused unless [playWhenReady]. */
+        fun intent(
+            context: Context,
+            shelfTitle: String,
+            videos: List<ClubContent>,
+            startIndex: Int,
+            startPositionMs: Long = 0L,
+            playWhenReady: Boolean = true,
+        ): Intent =
             Intent(context, VideoPlayerActivity::class.java)
                 .putExtra(EXTRA_VIDEOS, gson.toJson(videos.map(VideoItem::from)))
                 .putExtra(EXTRA_SHELF_TITLE, shelfTitle)
                 .putExtra(EXTRA_START_INDEX, startIndex)
+                .putExtra(EXTRA_START_POSITION, startPositionMs)
+                .putExtra(EXTRA_PLAY_WHEN_READY, playWhenReady)
     }
 }
 

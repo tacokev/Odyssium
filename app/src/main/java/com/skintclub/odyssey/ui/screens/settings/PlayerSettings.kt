@@ -45,6 +45,7 @@ import com.skintclub.odyssey.constants.BluetoothFastForwardSecondsKey
 import com.skintclub.odyssey.constants.BluetoothRewindSecondsKey
 import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.AutoSkipNextOnErrorKey
+import com.skintclub.odyssey.constants.PlayLinksKey
 import com.skintclub.odyssey.constants.PersistentQueueKey
 import com.skintclub.odyssey.constants.SkipSilenceKey
 import com.skintclub.odyssey.constants.StopMusicOnTaskClearKey
@@ -65,6 +66,7 @@ fun PlayerSettings(
     val (audioQuality, onAudioQualityChange) = rememberEnumPreference(AudioQualityKey, defaultValue = AudioQuality.AUTO)
     val (audioLoadMode, onAudioLoadModeChange) = rememberEnumPreference(ClubAudioLoadModeKey, defaultValue = ClubAudioLoadMode.SIGNED_COOKIE)
     val (showEpisodeNumber, onShowEpisodeNumberChange) = rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
+    val (playLinks, onPlayLinksChange) = rememberPreference(PlayLinksKey, defaultValue = true)
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
     val (audioNormalization, onAudioNormalizationChange) = rememberPreference(AudioNormalizationKey, defaultValue = true)
@@ -114,6 +116,13 @@ fun PlayerSettings(
                 description = "Use the episode's numbered short title (e.g. \"#571: For Better or for Worse\") instead of its plain name, everywhere an episode title is shown - including the randomizer.",
                 checked = showEpisodeNumber,
                 onCheckedChange = onShowEpisodeNumberChange,
+            )
+            SwitchPreference(
+                title = { Text(stringResource(R.string.play_links)) },
+                description = stringResource(R.string.play_links_desc),
+                icon = { Icon(painterResource(R.drawable.add_link), null) },
+                checked = playLinks,
+                onCheckedChange = onPlayLinksChange,
             )
             SwitchPreference(
                 title = { Text(stringResource(R.string.persistent_queue)) },

@@ -75,6 +75,10 @@ const val BLUETOOTH_SEEK_MIN_SECONDS = 5
 const val BLUETOOTH_SEEK_MAX_SECONDS = 45
 const val BLUETOOTH_SEEK_DEFAULT_SECONDS = 15
 
+/** Whether content opened from a club link starts playing right away, rather than waiting on its
+ * page (or paused, for a video). On by default. */
+val PlayLinksKey = booleanPreferencesKey("playLinks")
+
 val AudioQualityKey = stringPreferencesKey("audioQuality")
 
 enum class AudioQuality {

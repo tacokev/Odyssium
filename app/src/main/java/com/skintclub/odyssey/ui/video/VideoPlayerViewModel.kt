@@ -149,6 +149,10 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) pausedIndex = -1
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             recover(error)
         }
@@ -158,13 +162,24 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
         exoPlayer.addListener(listener)
     }
 
-    /** Starts [videos] at [startIndex] - once; later calls (the activity being recreated) are
+    /** The video that's to wait, paused, until it's played by hand (see [start]), or -1. */
+    private var pausedIndex = -1
+
+    /** Starts [videos] at [startIndex], [startPositionMs] into it - once; later calls (the activity being recreated) are
      * ignored so playback carries on where it was. */
-    fun start(shelfTitle: String, videos: List<VideoItem>, startIndex: Int) {
+    fun start(
+        shelfTitle: String,
+        videos: List<VideoItem>,
+        startIndex: Int,
+        startPositionMs: Long = 0L,
+        playWhenReady: Boolean = true,
+    ) {
         if (_videos.value.isNotEmpty() || videos.isEmpty()) return
         _shelfTitle.value = shelfTitle
         _videos.value = videos
-        play(startIndex.coerceIn(videos.indices))
+        val index = startIndex.coerceIn(videos.indices)
+        if (!playWhenReady) pausedIndex = index
+        play(index, startPositionMs)
     }
 
     fun play(index: Int, startPositionMs: Long = 0L, preferStream: Boolean = true) {
@@ -206,6 +221,8 @@ class VideoPlayerViewModel(application: Application) : AndroidViewModel(applicat
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
         }
+        // Before anything has loaded, so none of it is heard.
+        loadJob?.invokeOnCompletion { if (it == null && index == pausedIndex) exoPlayer.playWhenReady = false }
     }
 
     fun next() {

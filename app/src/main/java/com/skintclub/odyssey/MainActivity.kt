@@ -125,6 +125,7 @@ import com.skintclub.odyssey.playback.MusicService
 import com.skintclub.odyssey.playback.MusicService.MusicBinder
 import com.skintclub.odyssey.playback.PlayerConnection
 import com.skintclub.odyssey.playback.queues.OdysseyQueue
+import com.skintclub.odyssey.playback.queues.isPromo
 import com.skintclub.odyssey.playback.queues.odysseyEpisodeToMediaItem
 import com.skintclub.odyssey.playback.queues.odysseyEpisodeToMediaMetadata
 import com.skintclub.odyssey.ui.component.*
@@ -333,8 +334,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // Only a fresh launch: after a rotation, savedInstanceState is set and the link that
-        // opened the app has already been handled.
-        if (savedInstanceState == null) {
+        // opened the app has already been handled. Reopening the app from Recents can also bring
+        // back the intent that first opened it, which would play the link again.
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) {
             takeClubLink(intent)
             takeVoiceSearch(intent)
         }
@@ -690,13 +693,24 @@ class MainActivity : ComponentActivity() {
                             importSecretShare(text)
                         }
                     }
-                    // Opens where a club link leads. An episode is played when [playEpisode] (a
-                    // link entered in search); otherwise (a link tapped elsewhere) an album
-                    // episode opens its page, and only an episode without one is played.
+                    // Opens where a club link leads. An episode is just played when [playEpisode]
+                    // (a link entered in search); otherwise (a link tapped elsewhere) it opens its
+                    // page, and only one without a page is just played. With "Play links right
+                    // away" on, a link from outside the app, or with a time in it, plays as well
+                    // as opening the page. If not, the page's Play button starts at that time.
                     // [fromOutside]: a link from outside the app starts afresh from Home, so
                     // Back from it goes Home (then out) rather than through whatever was open
                     // before. One tapped inside the app opens on top of where it was tapped.
-                    suspend fun openClubLinkTarget(target: ClubLinkTarget, playEpisode: Boolean, fromOutside: Boolean = !playEpisode) {
+                    suspend fun openClubLink(link: ClubLink, playEpisode: Boolean, fromOutside: Boolean = !playEpisode) {
+                        val target = odysseyViewModel.resolveClubLink(link)
+                        val linkStartMs = (link as? ClubLink.Content)?.startMs
+                        // A time past the end would skip straight to the next episode.
+                        fun startWithin(lengthMs: Long?) =
+                            linkStartMs?.takeIf { lengthMs == null || lengthMs <= 0 || it < lengthMs } ?: 0L
+                        val startMs = (link as? ClubLink.Content)
+                            ?.let { startWithin(odysseyViewModel.cachedContent(it.contentId)?.mediaLength) } ?: 0L
+                        val playLinks = dataStore.get(PlayLinksKey, true)
+                        val playToo = playLinks && (fromOutside || linkStartMs != null)
                         fun open(route: String) {
                             navController.navigate(route) {
                                 if (fromOutside) {
@@ -708,14 +722,26 @@ class MainActivity : ComponentActivity() {
                         suspend fun play(episodes: List<Map<String, Any>>, index: Int) {
                             // Opened cold by a link, the player service may still be binding.
                             val connection = snapshotFlow { playerConnection }.filterNotNull().first()
-                            connection.playQueue(OdysseyQueue(this@MainActivity, episodes, index))
+                            val player = connection.player
+                            // Already in the player: carry on with it, and keep its queue.
+                            if (!playEpisode &&
+                                player.currentMediaItem?.let { it.mediaId == episodes[index]["id"] && !it.isPromo } == true &&
+                                player.playbackState != Player.STATE_ENDED
+                            ) {
+                                if (linkStartMs != null) player.seekTo(startMs)
+                                player.prepare()
+                                player.play()
+                                return
+                            }
+                            connection.playQueue(OdysseyQueue(this@MainActivity, episodes, index, startPositionMs = startMs))
                         }
                         when (target) {
                             is ClubLinkTarget.AlbumEpisode ->
                                 if (playEpisode) {
                                     play(target.episodes, target.index)
                                 } else {
-                                    open("odyssey_episode/${Uri.encode(target.albumName)}/${target.index}")
+                                    open("odyssey_episode/${Uri.encode(target.albumName)}/${target.index}?startMs=$startMs")
+                                    if (playToo) play(target.episodes, target.index)
                                 }
                             // Played from search; otherwise its details page (a podcast's...).
                             is ClubLinkTarget.Episode -> {
@@ -723,12 +749,20 @@ class MainActivity : ComponentActivity() {
                                 if (playEpisode || contentId.isNullOrBlank()) {
                                     play(target.episodes, target.index)
                                 } else {
-                                    open(odysseyContentRoute(contentId))
+                                    open(odysseyContentRoute(contentId, startMs))
+                                    if (playToo) play(target.episodes, target.index)
                                 }
                             }
                             is ClubLinkTarget.Content -> open(odysseyContentRoute(target.contentId))
                             is ClubLinkTarget.Video -> startActivity(
-                                VideoPlayerActivity.intent(this@MainActivity, target.shelfTitle, target.videos, target.index),
+                                VideoPlayerActivity.intent(
+                                    context = this@MainActivity,
+                                    shelfTitle = target.shelfTitle,
+                                    videos = target.videos,
+                                    startIndex = target.index,
+                                    startPositionMs = startWithin(target.videos[target.index].mediaLength),
+                                    playWhenReady = playLinks || !fromOutside,
+                                ),
                             )
                             is ClubLinkTarget.Comic ->
                                 open("odyssey_comic/${Uri.encode(target.seriesId)}/${Uri.encode(target.contentId)}")
@@ -751,14 +785,14 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(Unit) {
                         pendingClubLink.filterNotNull().collect { link ->
                             pendingClubLink.value = null
-                            openClubLinkTarget(odysseyViewModel.resolveClubLink(link), playEpisode = false)
+                            openClubLink(link, playEpisode = false)
                         }
                     }
                     // A club link tapped inside the app (the alternate Home page's banners and
                     // new content) opens the same way.
                     LaunchedEffect(Unit) {
                         odysseyViewModel.clubLinkRequests.collect { link ->
-                            openClubLinkTarget(odysseyViewModel.resolveClubLink(link), playEpisode = false, fromOutside = false)
+                            openClubLink(link, playEpisode = false, fromOutside = false)
                         }
                     }
 
@@ -770,7 +804,7 @@ class MainActivity : ComponentActivity() {
                             onQueryChange(TextFieldValue())
                             onActiveChange(false)
                             coroutineScope.launch {
-                                openClubLinkTarget(odysseyViewModel.resolveClubLink(clubLink), playEpisode = true)
+                                openClubLink(clubLink, playEpisode = true)
                             }
                         } else if (searchTranscripts) {
                             if (!playSecretEpisode(text)) focusManager.clearFocus()
