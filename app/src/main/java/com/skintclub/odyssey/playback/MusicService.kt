@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.os.Binder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.getSystemService
 import androidx.datastore.preferences.core.edit
 import androidx.media3.common.AudioAttributes
@@ -76,6 +77,11 @@ import com.skintclub.odyssey.extensions.mediaItems
 import com.skintclub.odyssey.extensions.metadata
 import com.skintclub.odyssey.extensions.toMediaItem
 import com.skintclub.odyssey.models.PersistQueue
+import com.skintclub.odyssey.party.PartyClient
+import com.skintclub.odyssey.party.PartyFollower
+import com.skintclub.odyssey.party.PartyPlayback
+import com.skintclub.odyssey.party.PartyTrack
+import com.skintclub.odyssey.party.partyMediaItem
 import com.skintclub.odyssey.playback.queues.EmptyQueue
 import com.skintclub.odyssey.playback.queues.ListQueue
 import com.skintclub.odyssey.playback.queues.Queue
@@ -90,6 +96,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -178,6 +186,12 @@ class MusicService :
 
     private var isAudioEffectSessionOpened = false
 
+    // Listening parties are followed from here, since playback outlives the activity.
+    private val partyScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    val party = PartyClient(partyScope, OkHttpClient(), SystemClock::elapsedRealtime)
+    lateinit var partyFollower: PartyFollower
+        private set
+
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
 
     override fun onCreate() {
@@ -218,6 +232,7 @@ class MusicService :
                     addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
                 }
         episodeProgressSync = EpisodeProgressSync(this, player, clubClient) { scope }
+        partyFollower = PartyFollower(player, party, partyScope, SystemClock::elapsedRealtime, partyPlayback)
         mediaLibrarySessionCallback.apply {
             toggleLike = ::toggleLike
             toggleLibrary = ::toggleLibrary
@@ -469,6 +484,27 @@ class MusicService :
                 player.prepare()
                 player.playWhenReady = playWhenReady
             }
+        }
+    }
+
+    private val partyPlayback = object : PartyPlayback {
+        override suspend fun itemFor(track: PartyTrack): MediaItem = partyMediaItem(clubClient, track)
+
+        override fun takeOver() {
+            // Nothing of the old queue's may be added after the party's episode, and what
+            // follows it is up to the host, whatever the repeat mode.
+            currentQueue = EmptyQueue
+            queueTitle = null
+            player.shuffleModeEnabled = false
+            player.pauseAtEndOfMediaItems = true
+        }
+
+        override fun release() {
+            player.pauseAtEndOfMediaItems = false
+        }
+
+        override fun discard(id: String) {
+            partyScope.launch(Dispatchers.IO) { runCatching { playerCache.removeResource(id) }.onFailure { Timber.w(it) } }
         }
     }
 
@@ -774,6 +810,7 @@ class MusicService :
     override fun onPlayerError(error: PlaybackException) {
         logPlaybackError(error)
         if (retryStream(error)) return
+        partyFollower.playbackFailed()
         if (dataStore.get(AutoSkipNextOnErrorKey, false) && player.hasNextMediaItem()) {
             player.seekToNext()
             player.prepare()
@@ -892,9 +929,12 @@ class MusicService :
         }
         discordHandler.removeCallbacks(discordIdle)
         DiscordRpc.disconnect()
+        party.leave()
+        partyScope.cancel()
         mediaSession.release()
         player.removeListener(this)
         player.removeListener(sleepTimer)
+        player.removeListener(partyFollower)
         player.release()
         super.onDestroy()
     }

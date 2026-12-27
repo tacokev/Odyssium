@@ -97,11 +97,14 @@ class PartyClientTest {
     fun `a dropped connection comes back in place`() = party {
         host()
         socket.play(Playback("change_track", track = a, revision = 1))
+        socket.receive(PartyMessage.Pong(0, 50_000, 50_000))
         val first = socket
         first.fail()
         assertEquals(PartyStatus.RECONNECTING, state.status)
         assertEquals("the room is kept meanwhile", a, state.room?.currentTrack)
         scope.advanceTimeBy(501)
+        assertTrue("and so is the clock", state.clockReady)
+        assertEquals(50_000 + scope.testScheduler.currentTime, client.clock.now())
         assertTrue(socket !== first)
         socket.open()
         assertEquals(bytes(PartyMessage.Reconnect("token")), socket.sent[1])

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a bare screen for trying listening parties before they have a real one,
+     and plain ws:// so a server on this network works. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/debug_network_security_config">
+        <activity
+            android:name=".party.PartyTestActivity"
+            android:exported="true"
+            android:label="Party test"
+            android:taskAffinity="com.skintclub.odyssey.partytest"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

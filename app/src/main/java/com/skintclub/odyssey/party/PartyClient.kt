@@ -190,8 +190,8 @@ class PartyClient(
             end("That server address isn't valid.")
             return
         }
-        clock = ServerClock(now)
-        _state.update { it.copy(clockReady = false) }
+        // The clock is kept while reconnecting, as it's the same server: playback stays in step
+        // meanwhile, and new samples soon replace the old ones.
         connection = Connection(opening).also {
             connection = it
             it.socket = sockets.newWebSocket(request, it)
