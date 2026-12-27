@@ -146,6 +146,8 @@ import com.skintclub.odyssey.ui.theme.InnerTuneTheme
 import com.skintclub.odyssey.ui.theme.extractThemeColor
 import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
+import com.skintclub.odyssey.ui.utils.canSetClubLinks
+import com.skintclub.odyssey.ui.utils.clubLinksEnabled
 import com.skintclub.odyssey.ui.utils.resetHeightOffset
 import com.skintclub.odyssey.utils.dataStore
 import com.skintclub.odyssey.utils.get
@@ -1345,9 +1347,29 @@ class MainActivity : ComponentActivity() {
                         val inLoginFlow = navBackStackEntry?.destination?.route in
                             setOf("odyssey_login", "odyssey_profile_select")
                         if (isLoggedIntoClub == false && welcomeSeen == false && !inLoginFlow) {
+                            // Either way in leads on to the page about club links, if those
+                            // aren't already set to open here.
+                            fun leaveWelcome(seen: Boolean) = coroutineScope.launch {
+                                dataStore.edit {
+                                    it[LinksIntroPendingKey] = canSetClubLinks && !clubLinksEnabled(this@MainActivity)
+                                    if (seen) it[WelcomeSeenKey] = true
+                                }
+                            }
                             OdysseyWelcomeScreen(
-                                onLogin = { navController.navigate("odyssey_login") },
-                                onSkip = { coroutineScope.launch { dataStore.edit { it[WelcomeSeenKey] = true } } },
+                                onLogin = {
+                                    leaveWelcome(seen = false)
+                                    navController.navigate("odyssey_login")
+                                },
+                                onSkip = { leaveWelcome(seen = true) },
+                            )
+                        }
+
+                        val linksIntroPending by remember { dataStore.data.map { it[LinksIntroPendingKey] ?: false } }
+                            .collectAsState(initial = false)
+                        val showLinksIntro = linksIntroPending && welcomeSeen == true && !inLoginFlow
+                        if (showLinksIntro) {
+                            OdysseyLinksIntroScreen(
+                                onDone = { coroutineScope.launch { dataStore.edit { it.remove(LinksIntroPendingKey) } } },
                             )
                         }
 
@@ -1366,7 +1388,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val showWelcome = isLoggedIntoClub == false && welcomeSeen == false && !inLoginFlow
-                        availableUpdate?.takeIf { !showWelcome }?.let { release ->
+                        availableUpdate?.takeIf { !showWelcome && !showLinksIntro }?.let { release ->
                             UpdateDialog(
                                 release = release,
                                 onDismiss = { availableUpdate = null },
