@@ -40,8 +40,6 @@ import com.skintclub.odyssey.club.secretShareMessage
 import com.skintclub.odyssey.club.secretEpisodeMap
 import com.skintclub.odyssey.club.toGrouping
 import com.skintclub.odyssey.club.SilentLoginResult
-import com.skintclub.odyssey.club.tryLoginSilently
-import com.skintclub.odyssey.constants.AutoLoginKey
 import com.skintclub.odyssey.constants.AlternateHomeKey
 import com.skintclub.odyssey.playback.LocalEpisodeProgress
 import com.skintclub.odyssey.db.eventsForCurrentProfile
@@ -65,7 +63,6 @@ import com.skintclub.odyssey.utils.dataStore
 import com.skintclub.odyssey.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -301,7 +298,7 @@ class OdysseyViewModel @Inject constructor(
         syncPlaylistsWhileOn()
         // Whichever screen's request finds the login no longer works (the episode details
         // page, playback, a refresh...).
-        viewModelScope.launch { ClubClient.loginLost.collect { onLoginLost() } }
+        viewModelScope.launch { ClubClient.loginLost.collect { onLoginLost(it) } }
         // Logging out swaps the profile's own groupings for the public ones.
         viewModelScope.launch {
             clubClient.isLoggedInFlow().distinctUntilChanged().drop(1)
@@ -315,34 +312,12 @@ class OdysseyViewModel @Inject constructor(
         }
     }
 
-    private val relogging = AtomicBoolean(false)
-
-    /** The club turned the stored login down. With "Attempt auto login" on, the login page is
-     * tried in the background first; otherwise (or if it wants an email and password) the user
-     * is asked to log in. Once at a time, since several requests can fail together. */
-    private fun onLoginLost() {
-        if (!relogging.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                val context = getApplication<Application>()
-                val result = if (context.dataStore.data.first()[AutoLoginKey] == true) {
-                    clubClient.tryLoginSilently(context)
-                } else {
-                    SilentLoginResult.Failed
-                }
-                if (result == SilentLoginResult.LoggedIn) {
-                    // Screens whose request failed load again, and the lists come up to date.
-                    ClubClient.notifyLoginRestored()
-                    performRefresh(silent = true)
-                    return@launch
-                }
-                ClubClient.loginFormExpected = result == SilentLoginResult.NeedsLogin
-                clubClient.logout(forgetProfile = false)
-                _needsRelogin.value = true
-            } finally {
-                relogging.set(false)
-            }
-        }
+    /** The club turned the stored login down, and logging back in silently (see
+     * ClubClient.loginLost) didn't work or is off: the user is asked to log in. */
+    private suspend fun onLoginLost(silentLogin: SilentLoginResult) {
+        ClubClient.loginFormExpected = silentLogin == SilentLoginResult.NeedsLogin
+        clubClient.logout(forgetProfile = false)
+        _needsRelogin.value = true
     }
 
     /** While "Sync playlists" is on, a local playlist's club copy follows it a moment after each
