@@ -206,6 +206,16 @@ data class ClubBanner(
     val hyperlink: String? = null,
 )
 
+/** The full address this banner opens, or null if it doesn't open anything. */
+val ClubBanner.url: String?
+    get() = hyperlink?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.startsWith("/")) "https://$CLUB_WEB_HOST$it" else it }
+
+/** Whether this banner opens a badge on the club's site (/badges/{id}). */
+val ClubBanner.isBadge: Boolean
+    get() = url?.toHttpUrlOrNull()?.let {
+        it.host.equals(CLUB_WEB_HOST, ignoreCase = true) && it.pathSegments.first().equals("badges", ignoreCase = true)
+    } == true
+
 private data class ClubViewerHome(val carousel: List<ClubBanner>? = null)
 
 private data class ClubContentSearchPage(

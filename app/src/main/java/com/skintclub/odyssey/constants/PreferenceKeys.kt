@@ -438,6 +438,9 @@ val AlternateHomeKey = booleanPreferencesKey("alternateHome")
 val HomeSectionOrderKey = stringPreferencesKey("homeSectionOrder")
 val HomeHiddenSectionsKey = stringSetPreferencesKey("homeHiddenSections")
 
+/** Leaves the banners that link to a badge out of the alternate Home page's. On by default. */
+val HideBadgeBannersKey = booleanPreferencesKey("hideBadgeBanners")
+
 /** Whether the welcome screen has been seen (and left, by logging in or skipping). It's only
  * shown once: logged out after that, the app is used without an account (see FreeRadio). */
 val WelcomeSeenKey = booleanPreferencesKey("welcomeSeen")
