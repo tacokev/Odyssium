@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain ws:// is for listening party servers on a home network or Tailscale, which can't be
+     told apart here as this only knows domains. PartyServer uses wss:// for any other address
+     unless told not to, and everything else in the app uses https. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>
