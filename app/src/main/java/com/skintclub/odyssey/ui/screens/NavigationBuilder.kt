@@ -220,6 +220,9 @@ fun NavGraphBuilder.navigationBuilder(
             episodeIndex = episodeIndex,
         )
     }
+    screen(PARTY_ROUTE) {
+        PartyScreen(navController, odysseyViewModel)
+    }
     screen("history") {
         HistoryScreen(navController, odysseyViewModel)
     }

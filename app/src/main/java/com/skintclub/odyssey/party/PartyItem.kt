@@ -1,6 +1,8 @@
 package com.skintclub.odyssey.party
 
 import androidx.media3.common.MediaItem
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.skintclub.odyssey.club.AIOClient
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.extensions.toMediaItem
@@ -9,6 +11,7 @@ import com.skintclub.odyssey.playback.queues.ODYSSEY_GROUPING_ARTIST_ID_PREFIX
 import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_URI_SCHEME
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
+import kotlin.math.roundToLong
 
 /** Someone who isn't signed in to the Club can't hear this episode. */
 class SignInNeeded : IOException("Sign in to the Club to hear this episode.")
@@ -30,6 +33,25 @@ suspend fun partyMediaItem(clubClient: ClubClient, track: PartyTrack): MediaItem
     }
     return item.buildUpon().setUri("$ODYSSEY_RADIO_URI_SCHEME://${track.id}").build()
 }
+
+/** The episode [id] as a party's track, with the same fields the web extension picks. */
+suspend fun partyTrack(id: String): PartyTrack {
+    val item = JsonParser.parseString(AIOClient.fetchPromoContentJson(id)).asJsonObject
+    val found = item.text("id") ?: throw IOException("Couldn't find that episode.")
+    if ((item.text("type") ?: "Audio") != "Audio") throw IOException("That isn't an audio episode.")
+    val album = item.text("album_name").orEmpty()
+    return PartyTrack(
+        id = found,
+        title = item.text("short_name") ?: item.text("name") ?: "Episode",
+        artist = album.ifEmpty { "Adventures in Odyssey" },
+        album = album,
+        duration = item.get("media_length")?.takeIf { it.isJsonPrimitive }?.asDouble?.roundToLong() ?: 0,
+        thumbnail = listOfNotNull(item.text("thumbnail_medium"), item.text("thumbnail_small"))
+            .firstOrNull { it.startsWith("https://") }.orEmpty(),
+    )
+}
+
+private fun JsonObject.text(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
 
 private fun PartyTrack.toMediaMetadata(): MediaMetadata {
     val albumName = album.ifEmpty { artist }

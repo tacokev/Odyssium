@@ -3,6 +3,7 @@ package com.skintclub.odyssey.party
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import com.skintclub.odyssey.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -214,7 +215,10 @@ class PartyFollower(
         if (!player.playWhenReady) {
             start(target, end, drift)
         } else if (!tooFar) {
-            playhead.read()?.let { setSpeed(correction(target - it).rate) }
+            playhead.read()?.let {
+                setSpeed(correction(target - it).rate)
+                if (BuildConfig.DEBUG) Timber.d("Party drift ${target - it} speed ${player.playbackParameters.speed}")
+            }
         } else if (now() - lastSeek > SEEK_EVERY_MS) {
             setPlaying(false)
             aimAhead(target, end)

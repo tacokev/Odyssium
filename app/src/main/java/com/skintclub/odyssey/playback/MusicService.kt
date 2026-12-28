@@ -81,10 +81,14 @@ import com.skintclub.odyssey.extensions.toMediaItem
 import com.skintclub.odyssey.models.PersistQueue
 import com.skintclub.odyssey.party.PartyClient
 import com.skintclub.odyssey.party.PartyFollower
+import com.skintclub.odyssey.party.PartyMessage
 import com.skintclub.odyssey.party.PartyPlayback
 import com.skintclub.odyssey.party.PartyPlayer
 import com.skintclub.odyssey.party.PartyTrack
+import com.skintclub.odyssey.party.PartySessionStore
+import com.skintclub.odyssey.party.PartyStatus
 import com.skintclub.odyssey.party.partyMediaItem
+import com.skintclub.odyssey.party.partyTrack
 import com.skintclub.odyssey.playback.queues.EmptyQueue
 import com.skintclub.odyssey.playback.queues.ListQueue
 import com.skintclub.odyssey.playback.queues.Queue
@@ -94,6 +98,7 @@ import com.skintclub.odyssey.utils.get
 import com.skintclub.odyssey.utils.reportException
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -193,7 +198,8 @@ class MusicService :
 
     // Listening parties are followed from here, since playback outlives the activity.
     private val partyScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    val party = PartyClient(partyScope, OkHttpClient(), SystemClock::elapsedRealtime)
+    private val partySessions by lazy { PartySessionStore(this) }
+    val party = PartyClient(partyScope, OkHttpClient(), SystemClock::elapsedRealtime) { partySessions.save(it) }
     lateinit var partyFollower: PartyFollower
         private set
 
@@ -252,6 +258,13 @@ class MusicService :
         episodeProgressSync = EpisodeProgressSync(this, player, clubClient) { scope }
         partyFollower = PartyFollower(player, party, partyScope, SystemClock::elapsedRealtime, partyPlayback)
         controls = PartyPlayer(player, party, partyFollower, partyActive, partyScope)
+        party.notices.collect(partyScope, ::partyNotice)
+        // Signing in is what it takes to hear an episode that couldn't be played.
+        clubClient.isLoggedInFlow().distinctUntilChanged().collect(partyScope) { signedIn ->
+            if (signedIn && partyFollower.error.value != null) partyFollower.retry()
+        }
+        // The host may be anywhere in the app when someone asks.
+        party.state.map { it.joinRequests }.distinctUntilChanged().collect(partyScope, ::announceJoinRequests)
         mediaLibrarySessionCallback.apply {
             toggleLike = ::toggleLike
             toggleLibrary = ::toggleLibrary
@@ -571,6 +584,44 @@ class MusicService :
     fun clearAutomix() {
         filesDir.resolve(PERSISTENT_QUEUE_FILE).delete()
         automixItems.value = emptyList()
+    }
+
+    fun partyNotice(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private var announcedRequests = emptySet<String>()
+
+    private fun announceJoinRequests(requests: List<PartyMessage.JoinRequest>) {
+        requests.filter { it.userId !in announcedRequests }.forEach { partyNotice("${it.username} wants to join the party.") }
+        announcedRequests = requests.mapTo(mutableSetOf()) { it.userId }
+    }
+
+    /** Goes back to the party the app was closed during, if there was one. Only when the app is
+     * opened: this service can also be started by a car or a watch just looking around. */
+    fun resumeParty() {
+        if (party.state.value.status == PartyStatus.IDLE) partySessions.load()?.let(party::resume)
+    }
+
+    /** Adds the Club episode [id] to the party, or for a guest, suggests it to the host. */
+    fun addToParty(id: String) {
+        partyScope.launch {
+            val track = try {
+                partyTrack(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Couldn't look up $id for the party")
+                partyNotice("Couldn't find that episode.")
+                return@launch
+            }
+            val state = party.state.value
+            val room = state.room ?: return@launch
+            if (track.id == room.currentTrack?.id || room.queue.any { it.id == track.id }) {
+                partyNotice("That episode is already playing or queued.")
+                return@launch
+            }
+            party.add(track)
+            partyNotice(if (state.isHost) "Added “${track.title}” to the party." else "Sent “${track.title}” to the host.")
+        }
     }
 
     /** During a party, "Play next" and "Add to queue" are for this person's own queue, which

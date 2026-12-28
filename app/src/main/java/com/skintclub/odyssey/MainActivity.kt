@@ -257,6 +257,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 if (service is MusicBinder) {
                     playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
+                    service.service.resumeParty()
                 }
             }
 
@@ -604,6 +605,9 @@ class MainActivity : ComponentActivity() {
                                         playerBottomSheetState.isDismissed
                                     ) {
                                         playerBottomSheetState.collapseSoft()
+                                    } else if (mediaItem == null && !playerBottomSheetState.isDismissed) {
+                                        // Nothing's left, as after a party joined with nothing queued.
+                                        playerBottomSheetState.dismiss()
                                     }
                                 }
                             }

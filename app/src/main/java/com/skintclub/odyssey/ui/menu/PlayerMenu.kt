@@ -57,6 +57,7 @@ import com.skintclub.odyssey.transcripts.Transcripts
 import com.skintclub.odyssey.ui.component.BigSeekBar
 import com.skintclub.odyssey.ui.component.BottomSheetState
 import com.skintclub.odyssey.ui.component.GridMenu
+import com.skintclub.odyssey.ui.screens.PARTY_ROUTE
 import com.skintclub.odyssey.ui.component.GridMenuItem
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
@@ -127,6 +128,7 @@ fun PlayerMenu(
         }
     }
 
+    val inParty by playerConnection.service.partyActive.collectAsState()
     var showPitchTempoDialog by remember {
         mutableStateOf(false)
     }
@@ -158,6 +160,16 @@ fun PlayerMenu(
                 bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
+        if (inParty) {
+            GridMenuItem(
+                icon = R.drawable.ml_groups,
+                title = R.string.listening_party,
+            ) {
+                onDismiss()
+                playerBottomSheetState.collapseSoft()
+                navController.navigate(PARTY_ROUTE) { launchSingleTop = true }
+            }
+        }
         when (download?.state) {
             Download.STATE_COMPLETED -> {
                 GridMenuItem(
