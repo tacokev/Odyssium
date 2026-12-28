@@ -71,6 +71,7 @@ class PartyFollower(
     /** The host has asked for whatever comes after the end of this episode. */
     private var movedOn = false
     private var lastSeek = 0L
+    private val playhead = Playhead()
 
     /** Waits for the room to reach the point seeked to. See [start]. */
     private var startJob: Job? = null
@@ -85,14 +86,21 @@ class PartyFollower(
      * isn't playing along. */
     val driftMs: Long?
         get() = party.state.value.room?.takeIf { ownsPlayer && player.isPlaying }
-            ?.let { it.positionAt(party.clock.now()) - player.currentPosition }
+            ?.let { room -> playhead.read()?.let { room.positionAt(party.clock.now()) - it } }
 
     init {
         player.addListener(this)
         scope.launch { party.state.collect { follow() } }
         scope.launch {
             while (isActive) {
-                delay(FOLLOW_MS)
+                if (ownsPlayer && player.isPlaying) {
+                    repeat((FOLLOW_MS / SAMPLE_MS).toInt()) {
+                        delay(SAMPLE_MS)
+                        playhead.read()
+                    }
+                } else {
+                    delay(FOLLOW_MS)
+                }
                 follow()
             }
         }
@@ -186,11 +194,11 @@ class PartyFollower(
             return
         }
         if (!state.clockReady) return
-        val (tooFar, rate) = correction(drift)
+        val (tooFar, _) = correction(drift)
         if (!player.playWhenReady) {
             start(target, end, drift)
         } else if (!tooFar) {
-            setSpeed(rate)
+            playhead.read()?.let { setSpeed(correction(target - it).rate) }
         } else if (now() - lastSeek > SEEK_EVERY_MS) {
             setPlaying(false)
             aimAhead(target, end)
@@ -305,6 +313,36 @@ class PartyFollower(
         if (player.playWhenReady != play) player.playWhenReady = play
     }
 
+    /**
+     * Where the player really is. While playing, [Player.getCurrentPosition] is only brought up
+     * to date every quarter of a second or so, and stands still in between. It's right when it
+     * moves, so that's looked for often, and time is counted from there.
+     */
+    private inner class Playhead {
+        private var reported = C.TIME_UNSET
+        private var moved = C.TIME_UNSET
+        private var movedAt = 0L
+
+        /** Null when not playing, or until the position has been seen to move. */
+        fun read(): Long? {
+            if (!player.isPlaying) {
+                reported = C.TIME_UNSET
+                moved = C.TIME_UNSET
+                return null
+            }
+            val position = player.currentPosition
+            if (position != reported) {
+                if (reported != C.TIME_UNSET) {
+                    moved = position
+                    movedAt = now()
+                }
+                reported = position
+            }
+            if (moved == C.TIME_UNSET || now() - movedAt > MAX_STANDSTILL_MS) return null
+            return moved + ((now() - movedAt) * player.playbackParameters.speed).toLong()
+        }
+    }
+
     /** Whole half percents, as every change interrupts the audio pipeline. */
     private fun setSpeed(rate: Float) {
         val speed = (rate * 200).roundToInt() / 200f
@@ -313,6 +351,8 @@ class PartyFollower(
 
     private companion object {
         const val FOLLOW_MS = 1_000L
+        const val SAMPLE_MS = 25L
+        const val MAX_STANDSTILL_MS = 1_500L
         const val START_TOLERANCE_MS = 100L
         const val SEEK_EVERY_MS = 2_000L
         const val FIRST_LEAD_MS = 500L

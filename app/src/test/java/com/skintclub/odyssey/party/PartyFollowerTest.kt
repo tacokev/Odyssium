@@ -48,6 +48,18 @@ class PartyFollowerTest {
     }
 
     @Test
+    fun `a position that's only reported now and then isn't mistaken for drift`() = party {
+        join(room(a, playing = true, position = 60_000))
+        run(3_000)
+        player.speedChanges = 0
+        repeat(30) {
+            run(1_000)
+            assertInStep()
+        }
+        assertTrue("${player.speedChanges} speed changes", player.speedChanges <= 2)
+    }
+
+    @Test
     fun `pause, seek and play carry over`() = party {
         join(room(a, playing = true, position = 60_000))
         run(5_000)
@@ -239,7 +251,7 @@ class PartyFollowerTest {
 
         fun assertInStep() {
             val drift = client.state.value.room!!.position + serverNow() - client.state.value.room!!.lastUpdate - player.position
-            assertTrue("$drift ms off", abs(drift) <= 45)
+            assertTrue("$drift ms off", abs(drift) <= 65)
             assertTrue(player.playWhenReady)
         }
     }
@@ -250,6 +262,7 @@ class PartyFollowerTest {
         var item: MediaItem? = null
         var playWhenReady = false
         var speed = 1f
+        var speedChanges = 0
         private var state = Player.STATE_IDLE
         private var base = 0L
         private var since = 0L
@@ -260,6 +273,13 @@ class PartyFollowerTest {
         private val moving get() = playWhenReady && state == Player.STATE_READY
         val position: Long
             get() = if (moving) (base + ((now() - since) * speed).toLong()).coerceAtMost(duration) else base
+
+        /** Like ExoPlayer, only brought up to date now and then while playing. */
+        private fun reported(): Long {
+            if (!moving) return position
+            val at = maxOf(since, now() - now() % UPDATE_MS)
+            return (base + ((at - since) * speed).toLong()).coerceAtMost(duration)
+        }
 
         /** Applies [change] to a clean slate at the current position. */
         private fun change(change: () -> Unit) {
@@ -325,11 +345,11 @@ class PartyFollowerTest {
                 "getPlaybackSuppressionReason" -> Player.PLAYBACK_SUPPRESSION_REASON_NONE
                 "getPlayWhenReady" -> playWhenReady
                 "isPlaying" -> moving
-                "getCurrentPosition" -> position
+                "getCurrentPosition" -> reported()
                 "getDuration" -> if (state == Player.STATE_IDLE) C.TIME_UNSET else duration
                 "getPlaybackParameters" -> PlaybackParameters(speed)
                 "setPlayWhenReady" -> setPlay(args[0] as Boolean)
-                "setPlaybackSpeed" -> change { speed = args[0] as Float }
+                "setPlaybackSpeed" -> change { speed = args[0] as Float; speedChanges++ }
                 "setMediaItem" -> set(args[0] as MediaItem, args[1] as Long)
                 "prepare" -> load(700)
                 "seekTo" -> {
@@ -350,5 +370,6 @@ class PartyFollowerTest {
     private companion object {
         const val SERVER_AHEAD_MS = 1_798_000_000_000
         const val SEEK_MS = 150L
+        const val UPDATE_MS = 270L // Not a divisor of the follower's second.
     }
 }
