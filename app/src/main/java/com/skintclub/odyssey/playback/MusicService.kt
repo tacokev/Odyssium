@@ -17,6 +17,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Player.EVENT_POSITION_DISCONTINUITY
 import androidx.media3.common.Player.EVENT_TIMELINE_CHANGED
@@ -82,6 +83,7 @@ import com.skintclub.odyssey.party.PartyFollower
 import com.skintclub.odyssey.party.PartyPlayback
 import com.skintclub.odyssey.party.PartyTrack
 import com.skintclub.odyssey.party.partyMediaItem
+import com.skintclub.odyssey.party.positionAt
 import com.skintclub.odyssey.playback.queues.EmptyQueue
 import com.skintclub.odyssey.playback.queues.ListQueue
 import com.skintclub.odyssey.playback.queues.Queue
@@ -101,6 +103,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -192,6 +196,11 @@ class MusicService :
     lateinit var partyFollower: PartyFollower
         private set
 
+    /** Whether a party has the player, rather than this person's own queue. */
+    private val _partyActive = MutableStateFlow(false)
+    val partyActive: StateFlow<Boolean> = _partyActive.asStateFlow()
+    private var ownPlayback: OwnPlayback? = null
+
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
 
     override fun onCreate() {
@@ -227,7 +236,7 @@ class MusicService :
                         .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
                         .build()
                     addListener(this@MusicService)
-                    sleepTimer = SleepTimer(scope, this)
+                    sleepTimer = SleepTimer(scope, this, ::pauseForSleep)
                     addListener(sleepTimer)
                     addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
                 }
@@ -293,8 +302,8 @@ class MusicService :
                 updateNotification()
             }
 
-        dataStore.data
-            .map { it[SkipSilenceKey] ?: false }
+        // Never during a party: it would run ahead of everyone.
+        combine(dataStore.data.map { it[SkipSilenceKey] ?: false }, _partyActive) { skip, inParty -> skip && !inParty }
             .distinctUntilChanged()
             .collectLatest(scope) {
                 player.skipSilenceEnabled = it
@@ -487,10 +496,43 @@ class MusicService :
         }
     }
 
+    /** What was on the player before a party, to put back afterwards. */
+    private class OwnPlayback(
+        val items: List<MediaItem>,
+        val index: Int,
+        val position: Long,
+        val queue: Queue,
+        val title: String?,
+        val shuffle: Boolean,
+        val parameters: PlaybackParameters,
+    )
+
+    /** The sleep timer going off. A guest's only pauses this phone; the host's pauses the party,
+     * which would otherwise wait at the end of the episode for someone who's asleep. */
+    private fun pauseForSleep() {
+        val room = party.state.value.room
+        when {
+            !_partyActive.value || room == null -> player.pause()
+            party.state.value.isHost -> party.pause(room.positionAt(party.clock.now()))
+            else -> partyFollower.setPaused(true)
+        }
+    }
+
     private val partyPlayback = object : PartyPlayback {
         override suspend fun itemFor(track: PartyTrack): MediaItem = partyMediaItem(clubClient, track)
 
         override fun takeOver() {
+            if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+            ownPlayback = OwnPlayback(
+                items = player.mediaItems.toList(), // A copy: it is a view of the player.
+                index = player.currentMediaItemIndex,
+                position = player.currentPosition,
+                queue = currentQueue,
+                title = queueTitle,
+                shuffle = player.shuffleModeEnabled,
+                parameters = player.playbackParameters,
+            )
+            _partyActive.value = true
             // Nothing of the old queue's may be added after the party's episode, and what
             // follows it is up to the host, whatever the repeat mode.
             currentQueue = EmptyQueue
@@ -499,9 +541,28 @@ class MusicService :
             player.pauseAtEndOfMediaItems = true
         }
 
-        override fun release() {
+        override fun release(replaced: Boolean) {
             player.pauseAtEndOfMediaItems = false
+            _partyActive.value = false
+            val own = ownPlayback ?: return
+            ownPlayback = null
+            player.playbackParameters = own.parameters
+            if (replaced) return
+            if (own.items.isEmpty()) {
+                player.stop()
+                player.clearMediaItems()
+                return
+            }
+            currentQueue = own.queue
+            queueTitle = own.title
+            // Straight over the party's episode: clearing that first, all in one go, crashes
+            // ExoPlayer's PlaybackStatsListener.
+            player.setMediaItems(own.items, own.index, own.position)
+            player.shuffleModeEnabled = own.shuffle
+            player.prepare()
         }
+
+        override fun stopsAtEnd() = sleepTimer.pauseWhenSongEnd
 
         override fun discard(id: String) {
             partyScope.launch(Dispatchers.IO) { runCatching { playerCache.removeResource(id) }.onFailure { Timber.w(it) } }
@@ -810,7 +871,11 @@ class MusicService :
     override fun onPlayerError(error: PlaybackException) {
         logPlaybackError(error)
         if (retryStream(error)) return
-        partyFollower.playbackFailed()
+        if (_partyActive.value) {
+            // What plays next is up to the host.
+            partyFollower.playbackFailed()
+            return
+        }
         if (dataStore.get(AutoSkipNextOnErrorKey, false) && player.hasNextMediaItem()) {
             player.seekToNext()
             player.prepare()
@@ -884,6 +949,8 @@ class MusicService :
     }
 
     private fun saveQueueToDisk() {
+        // The party's episode isn't this person's queue, which was saved when the party began.
+        if (_partyActive.value) return
         if (player.playbackState == STATE_IDLE) {
             filesDir.resolve(PERSISTENT_AUTOMIX_FILE).delete()
             filesDir.resolve(PERSISTENT_QUEUE_FILE).delete()

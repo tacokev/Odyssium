@@ -312,8 +312,11 @@ fun TempoPitchDialog(onDismiss: () -> Unit) {
     var transposeValue by remember {
         mutableStateOf(round(12 * log2(playerConnection.player.playbackParameters.pitch)).toInt())
     }
+    // A listening party sets the speed, to keep everyone together.
+    val inParty by playerConnection.service.partyActive.collectAsState()
     val updatePlaybackParameters = {
-        playerConnection.player.playbackParameters = PlaybackParameters(tempo, 2f.pow(transposeValue.toFloat() / 12))
+        val speed = if (inParty) playerConnection.player.playbackParameters.speed else tempo
+        playerConnection.player.playbackParameters = PlaybackParameters(speed, 2f.pow(transposeValue.toFloat() / 12))
     }
 
     AlertDialog(
@@ -342,17 +345,19 @@ fun TempoPitchDialog(onDismiss: () -> Unit) {
         },
         text = {
             Column {
-                ValueAdjuster(
-                    icon = R.drawable.speed,
-                    currentValue = tempo,
-                    values = (0..35).map { round((0.25f + it * 0.05f) * 100) / 100 },
-                    onValueUpdate = {
-                        tempo = it
-                        updatePlaybackParameters()
-                    },
-                    valueText = { "x$it" },
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
+                if (!inParty) {
+                    ValueAdjuster(
+                        icon = R.drawable.speed,
+                        currentValue = tempo,
+                        values = (0..35).map { round((0.25f + it * 0.05f) * 100) / 100 },
+                        onValueUpdate = {
+                            tempo = it
+                            updatePlaybackParameters()
+                        },
+                        valueText = { "x$it" },
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
                 ValueAdjuster(
                     icon = R.drawable.discover_tune,
                     currentValue = transposeValue,

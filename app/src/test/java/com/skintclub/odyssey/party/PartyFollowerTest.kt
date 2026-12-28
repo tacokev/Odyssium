@@ -161,6 +161,32 @@ class PartyFollowerTest {
         assertEquals(1f, player.speed)
         assertTrue(player.playWhenReady)
         assertEquals(20_000L, player.position)
+        assertEquals(true, replaced)
+        // The party's next episode has the player again.
+        announce(Playback("change_track", "b", track = b))
+        announce(Playback("play", "b"))
+        run(5_000)
+        assertTrue(takenOver)
+        assertInStep()
+    }
+
+    @Test
+    fun `something else being played carries on when the party ends`() = party {
+        join(room(a, playing = true))
+        run(5_000)
+        player.start(MediaItem.Builder().setMediaId("other").build())
+        client.leave()
+        run(1_000)
+        assertTrue(player.playWhenReady)
+        assertEquals("other", player.item?.mediaId)
+    }
+
+    @Test
+    fun `a host falling asleep pauses the party at the end`() = party {
+        stopsAtEnd = true
+        join(room(a, playing = true, position = length - 3_000, queue = listOf(b), host = "me"))
+        run(6_000)
+        assertEquals(listOf(Playback("pause", "a", length)), sent())
     }
 
     @Test
@@ -170,8 +196,8 @@ class PartyFollowerTest {
         assertTrue(takenOver)
         client.leave()
         run(1_000)
-        assertNull(player.item)
-        assertFalse(takenOver)
+        assertFalse(player.playWhenReady)
+        assertEquals("this person's own queue comes back", false, replaced)
     }
 
     // ---- The pretend player and server ----
@@ -193,6 +219,8 @@ class PartyFollowerTest {
         private var revision = 1L
         var problem: Exception? = null
         var takenOver = false
+        var replaced: Boolean? = null
+        var stopsAtEnd = false
         val discarded = mutableListOf<String>()
         val player = FakePlayer(scope, clock)
 
@@ -216,7 +244,11 @@ class PartyFollowerTest {
             return MediaItem.Builder().setMediaId(track.id).build()
         }
         override fun takeOver() { takenOver = true }
-        override fun release() { takenOver = false }
+        override fun release(replaced: Boolean) {
+            takenOver = false
+            this.replaced = replaced
+        }
+        override fun stopsAtEnd() = stopsAtEnd
         override fun discard(id: String) { discarded += id }
 
         private fun serverNow() = clock() + SERVER_AHEAD_MS

@@ -22,11 +22,15 @@ interface PartyPlayback {
      * can't have it: never the promo, which would put them out of step. */
     suspend fun itemFor(track: PartyTrack): MediaItem
 
-    /** The party is about to use the player. */
+    /** The party is about to use the player: put aside whatever was on it, and its settings. */
     fun takeOver()
 
-    /** The party is done with the player. */
-    fun release()
+    /** The party is done with the player, paused on its last episode. Its settings go back to how
+     * they were, and so does what was on it, unless something else was started ([replaced]). */
+    fun release(replaced: Boolean)
+
+    /** Whether this person wants to stop at the end of this episode. */
+    fun stopsAtEnd(): Boolean
 
     /** Forgets any audio cached for the episode [id], which turned out not to be all of it. */
     fun discard(id: String)
@@ -144,9 +148,11 @@ class PartyFollower(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         if (item == null || mediaItem == item) return
-        // Something else was started. Leave it be, at its normal speed.
+        // Something else was started. Leave it be.
         item = null
-        setSpeed(1f)
+        startJob?.cancel()
+        if (active) playback.release(replaced = true)
+        active = false
     }
 
     private fun follow() {
@@ -241,31 +247,27 @@ class PartyFollower(
     private fun moveOn(state: PartyState, end: Long) {
         if (movedOn || !state.isHost || state.status != PartyStatus.JOINED) return
         movedOn = true
-        if (!party.next()) party.pause(end)
+        if (playback.stopsAtEnd() || !party.next()) party.pause(end)
     }
 
     private fun load(next: PartyTrack?, state: PartyState) {
         loadJob?.cancel()
-        val hadPlayer = ownsPlayer
         track = next
         ended = false
         movedOn = false
         leadTries = 0
         _error.value = null
-        setSpeed(1f)
         if (next == null) {
+            if (active) setPlaying(false)
             item = null
             if (state.room == null) _paused.value = false
-            if (hadPlayer) {
-                player.stop()
-                player.clearMediaItems()
-            }
-            if (active) playback.release()
+            if (active) playback.release(replaced = false)
             active = false
             return
         }
         if (!active) playback.takeOver()
         active = true
+        setSpeed(1f)
         setPlaying(false)
         item = null
         loadJob = scope.launch {
@@ -292,7 +294,6 @@ class PartyFollower(
             setPlaying(false)
             player.stop()
         }
-        setSpeed(1f)
         item = null
         _error.value = message
     }

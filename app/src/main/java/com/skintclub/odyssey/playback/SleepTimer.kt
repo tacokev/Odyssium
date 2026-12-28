@@ -19,6 +19,8 @@ import kotlinx.coroutines.launch
 class SleepTimer(
     private val scope: CoroutineScope,
     val player: Player,
+    /** How to pause when it's time. */
+    private val pause: () -> Unit = player::pause,
 ) : Player.Listener {
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
@@ -69,7 +71,7 @@ class SleepTimer(
                     } else {
                         delay(durationMs)
                     }
-                    player.pause()
+                    pause()
                     restoreVolume()
                     triggerTime = -1L
                     this@SleepTimer.fadeOut = false
@@ -137,7 +139,7 @@ class SleepTimer(
 
     private fun pauseAtSongEnd() {
         pauseWhenSongEnd = false
-        player.pause()
+        pause()
         restoreVolume()
         fadeOut = false
         finishCurrentSong = false
