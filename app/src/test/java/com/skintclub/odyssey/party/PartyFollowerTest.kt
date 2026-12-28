@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -202,6 +203,95 @@ class PartyFollowerTest {
 
     // ---- The pretend player and server ----
 
+    @Test
+    fun `a guest's controls only pause and resume this phone`() = party {
+        join(room(a, playing = true, position = 60_000, queue = listOf(b)))
+        run(3_000)
+        controls.pause()
+        assertFalse(player.playWhenReady)
+        controls.seekTo(5_000)
+        controls.seekToNext()
+        controls.seekToPrevious()
+        controls.seekForward()
+        controls.setMediaItem(MediaItem.Builder().setMediaId("other").build())
+        controls.clearMediaItems()
+        controls.setPlaybackSpeed(2f)
+        run(10_000)
+        assertEquals("a", player.item?.mediaId)
+        assertEquals(1f, player.speed)
+        controls.play()
+        run(3_000)
+        assertInStep()
+        assertEquals(emptyList<Playback>(), sent())
+    }
+
+    @Test
+    fun `the host's controls ask the party and wait for its answer`() = party {
+        join(room(a, playing = true, position = 60_000, queue = listOf(b), host = "me"))
+        run(3_000)
+        controls.pause()
+        assertTrue("not until the server says so", player.playWhenReady)
+        assertEquals("pause", sent().single().action)
+        assertEquals(63_000.0, sent().single().position.toDouble(), 100.0)
+        announce(Playback("pause", "a", 63_000))
+        run(1_000)
+        assertFalse(player.playWhenReady)
+        controls.play()
+        controls.seekTo(90_000)
+        controls.seekTo(length + 5_000)
+        assertEquals(listOf(Playback("play", "a", 63_000), Playback("seek", "a", 90_000), Playback("seek", "a", length)), sent().drop(1))
+        controls.seekToNext()
+        assertEquals(listOf("change_track", "play"), sent().drop(4).map { it.action })
+        assertEquals(listOf("b", "b"), sent().drop(4).map { it.trackId })
+    }
+
+    @Test
+    fun `a host paused alone resumes without asking the party`() = party {
+        join(room(a, playing = true, position = 60_000, host = "me"))
+        run(3_000)
+        player.pressPlayPause(false) // Headphones unplugged, say.
+        run(5_000)
+        controls.play()
+        run(3_000)
+        assertInStep()
+        assertEquals(emptyList<Playback>(), sent())
+    }
+
+    @Test
+    fun `playing again from the end starts over`() = party {
+        join(room(a, playing = false, position = length, host = "me"))
+        run(3_000)
+        controls.play()
+        assertEquals(listOf(Playback("play", "a", 0)), sent())
+    }
+
+    @Test
+    fun `play tries again after an error`() = party {
+        problem = Exception("no signal")
+        join(room(a, playing = true, position = 60_000))
+        run(1_000)
+        assertEquals("no signal", follower.error.value)
+        problem = null
+        controls.prepare()
+        controls.play()
+        run(3_000)
+        assertInStep()
+    }
+
+    @Test
+    fun `leaving to play something else is done at once`() = party {
+        join(room(a, playing = true))
+        run(3_000)
+        follower.leave(replaced = true)
+        assertFalse(takenOver)
+        assertEquals(true, replaced)
+        controls.setMediaItem(MediaItem.Builder().setMediaId("other").build(), 0)
+        controls.play()
+        run(5_000)
+        assertEquals("other", player.item?.mediaId)
+        assertTrue(player.playWhenReady)
+    }
+
     private fun party(test: Harness.() -> Unit) = runTest {
         // Not the test's own scope, as following never finishes.
         val scope = CoroutineScope(coroutineContext + Job())
@@ -218,7 +308,8 @@ class PartyFollowerTest {
         private val messages = mutableListOf<ByteString>()
         private var revision = 1L
         var problem: Exception? = null
-        var takenOver = false
+        private val active = MutableStateFlow(false)
+        val takenOver get() = active.value
         var replaced: Boolean? = null
         var stopsAtEnd = false
         val discarded = mutableListOf<String>()
@@ -237,15 +328,16 @@ class PartyFollowerTest {
         }
         val client = PartyClient(scope, { _, l -> socket.also { listener = l } }, clock)
         val follower = PartyFollower(player.player, client, scope, clock, this)
+        val controls = PartyPlayer(player.player, client, follower, active, scope)
 
         override suspend fun itemFor(track: PartyTrack): MediaItem {
             delay(200)
             problem?.let { throw it }
             return MediaItem.Builder().setMediaId(track.id).build()
         }
-        override fun takeOver() { takenOver = true }
+        override fun takeOver() { active.value = true }
         override fun release(replaced: Boolean) {
-            takenOver = false
+            active.value = false
             this.replaced = replaced
         }
         override fun stopsAtEnd() = stopsAtEnd
@@ -372,6 +464,8 @@ class PartyFollowerTest {
         private val handler = InvocationHandler { _, method, args ->
             when (method.name) {
                 "addListener" -> listeners.add(args[0] as Player.Listener).let { }
+                "removeListener" -> listeners.remove(args[0] as Player.Listener).let { }
+                "getMaxSeekToPreviousPosition" -> 3_000L
                 "getCurrentMediaItem" -> item
                 "getPlaybackState" -> state
                 "getPlaybackSuppressionReason" -> Player.PLAYBACK_SUPPRESSION_REASON_NONE

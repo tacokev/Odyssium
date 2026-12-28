@@ -11,6 +11,7 @@ import android.os.Binder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.content.getSystemService
 import androidx.datastore.preferences.core.edit
 import androidx.media3.common.AudioAttributes
@@ -81,9 +82,9 @@ import com.skintclub.odyssey.models.PersistQueue
 import com.skintclub.odyssey.party.PartyClient
 import com.skintclub.odyssey.party.PartyFollower
 import com.skintclub.odyssey.party.PartyPlayback
+import com.skintclub.odyssey.party.PartyPlayer
 import com.skintclub.odyssey.party.PartyTrack
 import com.skintclub.odyssey.party.partyMediaItem
-import com.skintclub.odyssey.party.positionAt
 import com.skintclub.odyssey.playback.queues.EmptyQueue
 import com.skintclub.odyssey.playback.queues.ListQueue
 import com.skintclub.odyssey.playback.queues.Queue
@@ -196,6 +197,10 @@ class MusicService :
     lateinit var partyFollower: PartyFollower
         private set
 
+    /** [player] for anything a person presses: during a party, that goes to the party. */
+    lateinit var controls: PartyPlayer
+        private set
+
     /** Whether a party has the player, rather than this person's own queue. */
     private val _partyActive = MutableStateFlow(false)
     val partyActive: StateFlow<Boolean> = _partyActive.asStateFlow()
@@ -236,12 +241,17 @@ class MusicService :
                         .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
                         .build()
                     addListener(this@MusicService)
-                    sleepTimer = SleepTimer(scope, this, ::pauseForSleep)
+                    sleepTimer = SleepTimer(scope, this) {
+                        // A guest's only pauses this phone; the host's pauses the party, which
+                        // would otherwise wait at the end for someone who's asleep.
+                        controls.pause()
+                    }
                     addListener(sleepTimer)
                     addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
                 }
         episodeProgressSync = EpisodeProgressSync(this, player, clubClient) { scope }
         partyFollower = PartyFollower(player, party, partyScope, SystemClock::elapsedRealtime, partyPlayback)
+        controls = PartyPlayer(player, party, partyFollower, partyActive, partyScope)
         mediaLibrarySessionCallback.apply {
             toggleLike = ::toggleLike
             toggleLibrary = ::toggleLibrary
@@ -250,7 +260,7 @@ class MusicService :
             MediaLibrarySession
                 .Builder(
                     this,
-                    HeadsetSeekButtons.wrap(this, player) { if (::mediaSession.isInitialized) mediaSession else null },
+                    HeadsetSeekButtons.wrap(this, controls) { if (::mediaSession.isInitialized) mediaSession else null },
                     mediaLibrarySessionCallback,
                 )
                 .setSessionActivity(
@@ -498,7 +508,7 @@ class MusicService :
 
     /** What was on the player before a party, to put back afterwards. */
     private class OwnPlayback(
-        val items: List<MediaItem>,
+        var items: List<MediaItem>,
         val index: Int,
         val position: Long,
         val queue: Queue,
@@ -506,17 +516,6 @@ class MusicService :
         val shuffle: Boolean,
         val parameters: PlaybackParameters,
     )
-
-    /** The sleep timer going off. A guest's only pauses this phone; the host's pauses the party,
-     * which would otherwise wait at the end of the episode for someone who's asleep. */
-    private fun pauseForSleep() {
-        val room = party.state.value.room
-        when {
-            !_partyActive.value || room == null -> player.pause()
-            party.state.value.isHost -> party.pause(room.positionAt(party.clock.now()))
-            else -> partyFollower.setPaused(true)
-        }
-    }
 
     private val partyPlayback = object : PartyPlayback {
         override suspend fun itemFor(track: PartyTrack): MediaItem = partyMediaItem(clubClient, track)
@@ -574,12 +573,24 @@ class MusicService :
         automixItems.value = emptyList()
     }
 
+    /** During a party, "Play next" and "Add to queue" are for this person's own queue, which
+     * comes back afterwards. */
+    private fun addToOwnQueue(items: List<MediaItem>, next: Boolean): Boolean {
+        val own = ownPlayback ?: return false
+        val at = if (next && own.items.isNotEmpty()) own.index + 1 else own.items.size
+        own.items = own.items.take(at) + items + own.items.drop(at)
+        Toast.makeText(this, "Added to your own queue, for after the party", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
     fun playNext(items: List<MediaItem>) {
+        if (addToOwnQueue(items, next = true)) return
         player.addMediaItems(if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1, items)
         player.prepare()
     }
 
     fun addToQueue(items: List<MediaItem>) {
+        if (addToOwnQueue(items, next = false)) return
         player.addMediaItems(items)
         player.prepare()
     }
@@ -862,6 +873,10 @@ class MusicService :
         streamRetry = null
         streamRetryJob?.cancel()
         ClubClient.invalidateSignedUrls()
+        if (_partyActive.value) {
+            partyFollower.retry()
+            return
+        }
         player.stop()
         player.seekTo(index, position)
         player.prepare()

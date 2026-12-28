@@ -283,7 +283,7 @@ fun PlayerMenu(
                     android.content.Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
                         putExtra(
                             AudioEffect.EXTRA_AUDIO_SESSION,
-                            playerConnection.player.audioSessionId,
+                            playerConnection.service.player.audioSessionId,
                         )
                         putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
                         putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)

@@ -67,6 +67,7 @@ class PartyFollower(
     /** The item loaded for [track]. Once the player is on anything else, it's left alone. */
     private var item: MediaItem? = null
     private var active = false
+    private var leavingToPlay = false
 
     /** What the player was last told here, to tell anyone else's play or pause apart. */
     private var playing = false
@@ -119,6 +120,15 @@ class PartyFollower(
     fun retry() {
         val state = party.state.value
         state.room?.currentTrack?.let { load(it, state) }
+    }
+
+    /** Leaves the party, done with the player by the time this returns. If something else is about
+     * to be played ([replaced]), what was on before the party isn't put back. */
+    fun leave(replaced: Boolean) {
+        leavingToPlay = replaced
+        party.leave()
+        follow()
+        leavingToPlay = false
     }
 
     /** The player has given up on the current episode. */
@@ -261,7 +271,7 @@ class PartyFollower(
             if (active) setPlaying(false)
             item = null
             if (state.room == null) _paused.value = false
-            if (active) playback.release(replaced = false)
+            if (active) playback.release(replaced = leavingToPlay)
             active = false
             return
         }

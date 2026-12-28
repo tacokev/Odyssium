@@ -159,7 +159,10 @@ fun Queue(
 
     val selectedSongs = remember { mutableStateListOf<MediaMetadata>() }
     var selection by remember { mutableStateOf(false) }
-    var locked by rememberPreference(QueueEditLockKey, defaultValue = false)
+    var lockedByChoice by rememberPreference(QueueEditLockKey, defaultValue = false)
+    // A listening party's queue is the host's, and isn't this one.
+    val inParty by playerConnection.service.partyActive.collectAsState()
+    val locked = lockedByChoice || inParty
 
     val snackbarHostState = remember { SnackbarHostState() }
     var dismissJob: Job? by remember { mutableStateOf(null) }
@@ -263,13 +266,13 @@ fun Queue(
                         selectedSongs.clear()
                         if (all) selectedSongs.addAll(queueWindows.mapNotNull { it.mediaItem.metadata })
                     },
-                    onStartSelection = { selection = true },
+                    onStartSelection = { selection = !inParty },
                     onClearSelection = {
                         selection = false
                         selectedSongs.clear()
                     },
                     isUnlocked = !locked,
-                    onUnlockedChange = { locked = !it },
+                    onUnlockedChange = { lockedByChoice = !it },
                 )
 
                 Spacer(Modifier.height(queueItemGap))
@@ -314,7 +317,7 @@ fun Queue(
                                                     if (!playerConnection.player.shuffleModeEnabled) {
                                                         playerConnection.player.moveMediaItem(dragStartQueueIndex, toQueueIndex)
                                                     } else {
-                                                        playerConnection.player.setShuffleOrder(
+                                                        playerConnection.service.player.setShuffleOrder(
                                                             DefaultShuffleOrder(
                                                                 queueWindows
                                                                     .map { it.firstPeriodIndex }

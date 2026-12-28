@@ -642,6 +642,28 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                    playerConnection?.let { connection ->
+                        val leaveParty by connection.leavingParty.collectAsState()
+                        leaveParty?.let { leave ->
+                            val stay = { connection.leavingParty.value = null }
+                            AlertDialog(
+                                onDismissRequest = stay,
+                                title = { Text("Leave the party?") },
+                                text = { Text("This takes you out of the listening party. Everyone else can carry on.") },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            stay()
+                                            leave()
+                                        },
+                                    ) {
+                                        Text("Leave")
+                                    }
+                                },
+                                dismissButton = { TextButton(onClick = stay) { Text("Stay") } },
+                            )
+                        }
+                    }
                     val searchIndex by odysseyViewModel.searchIndex.collectAsState()
                     val searchResults = remember(searchIndex, query.text) { searchIndex.search(query.text) }
                     // With transcriptions on, the search bar's trailing button switches it to

@@ -210,6 +210,7 @@ fun BottomSheetPlayer(
     val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsState()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
     val canSkipNext by playerConnection.canSkipNext.collectAsState()
+    val canSeek by playerConnection.canSeek.collectAsState()
 
     // Immersive player: hide the status and navigation bars while the player is expanded, and
     // bring them back as soon as it collapses (or the setting is turned off).
@@ -514,8 +515,8 @@ fun BottomSheetPlayer(
             color = solidColor,
         ),
         onDismiss = {
-            playerConnection.player.stop()
-            playerConnection.player.clearMediaItems()
+            if (playerConnection.service.partyActive.value) state.collapseSoft()
+            playerConnection.dismiss()
         },
         collapsedContent = {
             // Providers rather than values, so the 100ms position ticks only recompose the
@@ -590,8 +591,8 @@ fun BottomSheetPlayer(
         // Seek back / forward either side of play-pause, on every player style, when turned on.
         // ExoPlayer's own seekBack()/seekForward() use an increment fixed when the player was
         // built, so the offset (clamped to the episode) is applied here instead.
-        val seekButtons = remember(seekIncrement) {
-            if (seekIncrement == SeekIncrement.OFF) {
+        val seekButtons = remember(seekIncrement, canSeek) {
+            if (seekIncrement == SeekIncrement.OFF || !canSeek) {
                 null
             } else {
                 SeekButtons(
@@ -694,7 +695,7 @@ fun BottomSheetPlayer(
                         sliderPosition = null
                     },
                     isPlaying = isPlaying,
-                    enabled = durationMs > 0,
+                    enabled = durationMs > 0 && canSeek,
                     style = sliderStyle,
                     trackThicknessDp = sliderThickness.coerceIn(2f, 10f),
                     colors = SliderDefaults.colors(
