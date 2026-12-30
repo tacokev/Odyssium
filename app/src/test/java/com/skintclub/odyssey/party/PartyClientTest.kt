@@ -44,6 +44,21 @@ class PartyClientTest {
     }
 
     @Test
+    fun `cancelling while the server wakes up stops connecting`() = party {
+        client.join(server, "ABCD1234", "Sam")
+        assertEquals(PartyStatus.CONNECTING, state.status)
+        client.leave()
+        assertEquals(PartyStatus.IDLE, state.status)
+        assertTrue(socket.cancelled)
+        // Too late to matter.
+        socket.open()
+        socket.fail()
+        assertEquals(PartyStatus.IDLE, state.status)
+        assertTrue(socket.sent.isEmpty())
+        assertTrue(notices.isEmpty())
+    }
+
+    @Test
     fun `playback only changes when the server says so`() = party {
         host()
         client.add(a)

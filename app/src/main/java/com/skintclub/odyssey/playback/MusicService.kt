@@ -126,6 +126,7 @@ import okhttp3.OkHttpClient
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 import timber.log.Timber
 import javax.inject.Inject
 import kotlin.math.min
@@ -199,7 +200,12 @@ class MusicService :
     // Listening parties are followed from here, since playback outlives the activity.
     private val partyScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val partySessions by lazy { PartySessionStore(this) }
-    val party = PartyClient(partyScope, OkHttpClient(), SystemClock::elapsedRealtime) { partySessions.save(it) }
+    // A free server that's asleep takes about a minute to wake up and answer.
+    private val partySockets = OkHttpClient.Builder()
+        .connectTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
+    val party = PartyClient(partyScope, partySockets, SystemClock::elapsedRealtime) { partySessions.save(it) }
     lateinit var partyFollower: PartyFollower
         private set
 

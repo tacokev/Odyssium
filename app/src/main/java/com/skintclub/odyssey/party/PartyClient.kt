@@ -247,11 +247,12 @@ class PartyClient(
     }
 
     private fun disconnect() {
-        val socket = connection?.socket
+        val old = connection
         connection = null
         pingJob?.cancel()
         reconnectJob?.cancel()
-        socket?.close(1000, null)
+        // Closing only works once it's open. Before that, it'd carry on trying to connect.
+        if (old?.isOpen == true) old.socket?.close(1000, null) else old?.socket?.cancel()
     }
 
     /** Ends the party on this side, saying why unless [message] is null. */

@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -90,10 +92,14 @@ import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
+import kotlinx.coroutines.delay
 
 const val PARTY_ROUTE = "party"
 
 private const val MAX_RESULTS = 20
+
+/** How long connecting can take before the server is probably asleep. */
+private const val SLOW_CONNECT_MS = 4_000L
 
 /** Starting and running a listening party. Joining one, and the name others see, are in
  * Settings > Integrations (see PartySettings). Its wording matches the web extension's. */
@@ -200,6 +206,11 @@ internal fun PartyAddressField(value: String, onValueChange: (String) -> Unit, l
 
 @Composable
 internal fun PartyWaiting(state: PartyState, onCancel: () -> Unit) {
+    var slow by remember(state.status) { mutableStateOf(false) }
+    LaunchedEffect(state.status) {
+        delay(SLOW_CONNECT_MS)
+        slow = true
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -210,9 +221,10 @@ internal fun PartyWaiting(state: PartyState, onCancel: () -> Unit) {
             when (state.status) {
                 PartyStatus.RECONNECTING -> "Getting back to the party…"
                 PartyStatus.WAITING -> "Waiting for the host to let you in…"
-                else -> "Connecting…"
+                else -> if (slow) "Waking the server up. This can take a minute." else "Connecting…"
             },
             style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
         )
         FilledTonalButton(onClick = onCancel) { Text("Cancel") }
     }
