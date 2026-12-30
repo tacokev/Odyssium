@@ -11,6 +11,7 @@ import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -60,6 +61,7 @@ fun DiscordSettings(
     Column(
         Modifier
             .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .imePadding()
             .nestedScroll(largeTopBar.nestedScrollConnection)
             .verticalScroll(rememberScrollState()),
     ) {
@@ -106,10 +108,11 @@ fun DiscordSettings(
             color = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
         )
+        PartySettings(navController)
     }
 
     ExpressiveLargeTopAppBar(
-        title = stringResource(R.string.discord_integration),
+        title = stringResource(R.string.integrations),
         scrollBehavior = largeTopBar,
         navigationIcon = {
             IconButton(

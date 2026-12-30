@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -83,6 +82,7 @@ import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
 import com.skintclub.odyssey.ui.component.IconButton
 import com.skintclub.odyssey.ui.component.LargeTopBarExtraHeight
 import com.skintclub.odyssey.ui.component.ListPreference
+import com.skintclub.odyssey.ui.component.PreferenceEntry
 import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.ui.component.SwitchPreference
 import com.skintclub.odyssey.ui.component.preferenceTile
@@ -95,7 +95,8 @@ const val PARTY_ROUTE = "party"
 
 private const val MAX_RESULTS = 20
 
-/** Joining, starting and running a listening party. Its wording matches the web extension's. */
+/** Starting and running a listening party. Joining one, and the name others see, are in
+ * Settings > Integrations (see PartySettings). Its wording matches the web extension's. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PartyScreen(
@@ -104,8 +105,8 @@ fun PartyScreen(
 ) {
     val largeTopBar = rememberLargeTopBarScrollBehavior()
     val service = LocalPlayerConnection.current?.service
-    // Here rather than in the lobby, which is gone before they'd be saved.
-    val name = rememberPreference(PartyNameKey, defaultValue = "")
+    val name by rememberPreference(PartyNameKey, defaultValue = "")
+    // Here rather than in the lobby, which is gone before it'd be saved.
     val server = rememberPreference(PartyServerKey, defaultValue = "")
 
     Column(
@@ -121,8 +122,8 @@ fun PartyScreen(
             val state by service.party.state.collectAsState()
             val room = state.room
             when {
-                state.status == PartyStatus.IDLE -> Lobby(service, name, server)
-                room == null -> Waiting(state, onCancel = service.party::leave)
+                state.status == PartyStatus.IDLE -> Lobby(service, name, server, onOpenSettings = { navController.navigate("settings/discord") })
+                room == null -> PartyWaiting(state, onCancel = service.party::leave)
                 else -> Party(service, state, room, viewModel, onSignIn = { navController.navigate("odyssey_login") })
             }
         }
@@ -145,43 +146,21 @@ fun PartyScreen(
     )
 }
 
-// ---- Joining ----
+// ---- Starting ----
 
 @Composable
-private fun Lobby(service: MusicService, savedNameState: MutableState<String>, savedServerState: MutableState<String>) {
-    var name by savedNameState
+private fun Lobby(service: MusicService, name: String, savedServerState: MutableState<String>, onOpenSettings: () -> Unit) {
     var savedServer by savedServerState
     // Typed text is kept here, as a preference only catches up a moment after each key.
-    var typedName by rememberSaveable { mutableStateOf<String?>(null) }
     var typedServer by rememberSaveable { mutableStateOf<String?>(null) }
-    var invite by rememberSaveable { mutableStateOf("") }
-    val currentName = typedName ?: name
     val currentServer = typedServer ?: savedServer
-
-    fun username(): String? {
-        val trimmed = currentName.trim()
-        if (trimmed.isEmpty()) {
-            service.partyNotice("Type your name first, so people know who you are.")
-            return null
-        }
-        name = trimmed
-        return trimmed
-    }
-
-    fun join() {
-        val invited = PartyServer.parseInvite(invite)
-            ?: return service.partyNotice("Paste the whole invite, like party.example.com/ABCD1234.")
-        val server = invited.server ?: PartyServer.url(currentServer)
-            ?: return service.partyNotice("That code needs its server. Ask for the full invite, or fill in the server below.")
-        service.party.join(server, invited.code, username() ?: return)
-    }
 
     fun create() {
         val server = PartyServer.url(currentServer)
             ?: return service.partyNotice("Type your party server's address.")
-        val username = username() ?: return
+        if (name.isBlank()) return service.partyNotice("Set your display name in Settings > Integrations first, so people know who you are.")
         savedServer = currentServer.trim()
-        service.party.create(server, username)
+        service.party.create(server, name)
     }
 
     Text(
@@ -189,34 +168,24 @@ private fun Lobby(service: MusicService, savedNameState: MutableState<String>, s
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
     )
-    PreferenceGroup {
-        Tile {
-            OutlinedTextField(
-                value = currentName,
-                onValueChange = { typedName = it.take(50) },
-                label = { Text("Your name") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-    PreferenceGroup(title = "Join a party") {
-        Tile {
-            AddressField(invite, { invite = it }, "Invite", "party.example.com/ABCD1234", ::join)
-            Button(onClick = ::join, modifier = Modifier.padding(top = 12.dp)) { Text("Join") }
-        }
-    }
     PreferenceGroup(title = "Start a party") {
         Tile {
-            AddressField(currentServer, { typedServer = it }, "Server", "party.example.com", ::create)
+            PartyAddressField(currentServer, { typedServer = it }, "Server", "party.example.com", ::create)
             FilledTonalButton(onClick = ::create, modifier = Modifier.padding(top = 12.dp)) { Text("Start") }
         }
+    }
+    PreferenceGroup {
+        PreferenceEntry(
+            title = { Text("Join a party or change your name") },
+            description = "In Settings > Integrations",
+            icon = { Icon(painterResource(R.drawable.settings), null) },
+            onClick = onOpenSettings,
+        )
     }
 }
 
 @Composable
-private fun AddressField(value: String, onValueChange: (String) -> Unit, label: String, example: String, onGo: () -> Unit) {
+internal fun PartyAddressField(value: String, onValueChange: (String) -> Unit, label: String, example: String, onGo: () -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -230,7 +199,7 @@ private fun AddressField(value: String, onValueChange: (String) -> Unit, label: 
 }
 
 @Composable
-private fun Waiting(state: PartyState, onCancel: () -> Unit) {
+internal fun PartyWaiting(state: PartyState, onCancel: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp),
