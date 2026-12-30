@@ -53,8 +53,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -87,6 +89,7 @@ import com.skintclub.odyssey.ui.component.ListPreference
 import com.skintclub.odyssey.ui.component.PreferenceEntry
 import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.ui.component.SwitchPreference
+import com.skintclub.odyssey.ui.component.TextFieldDialog
 import com.skintclub.odyssey.ui.component.preferenceTile
 import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
@@ -97,11 +100,12 @@ import kotlinx.coroutines.delay
 const val PARTY_ROUTE = "party"
 
 private const val MAX_RESULTS = 20
+private const val MAX_NAME_LENGTH = 50
 
 /** How long connecting can take before the server is probably asleep. */
 private const val SLOW_CONNECT_MS = 4_000L
 
-/** Starting and running a listening party. Joining one, and the name others see, are in
+/** Joining and running a listening party. Starting one, and the name others see, are in
  * Settings > Integrations (see PartySettings). Its wording matches the web extension's. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,9 +115,10 @@ fun PartyScreen(
 ) {
     val largeTopBar = rememberLargeTopBarScrollBehavior()
     val service = LocalPlayerConnection.current?.service
-    val name by rememberPreference(PartyNameKey, defaultValue = "")
-    // Here rather than in the lobby, which is gone before it'd be saved.
-    val server = rememberPreference(PartyServerKey, defaultValue = "")
+    // These are here rather than in the lobby, which is gone while connecting: a new name
+    // wouldn't be saved in time, and the invite is still wanted if joining fails.
+    val name = rememberPreference(PartyNameKey, defaultValue = "")
+    val invite = rememberSaveable { mutableStateOf("") }
 
     Column(
         Modifier
@@ -127,8 +132,11 @@ fun PartyScreen(
         if (service != null) {
             val state by service.party.state.collectAsState()
             val room = state.room
+            LaunchedEffect(room != null) {
+                if (room != null) invite.value = ""
+            }
             when {
-                state.status == PartyStatus.IDLE -> Lobby(service, name, server, onOpenSettings = { navController.navigate("settings/discord") })
+                state.status == PartyStatus.IDLE -> Lobby(service, name, invite, onOpenSettings = { navController.navigate("settings/discord") })
                 room == null -> PartyWaiting(state, onCancel = service.party::leave)
                 else -> Party(service, state, room, viewModel, onSignIn = { navController.navigate("odyssey_login") })
             }
@@ -152,21 +160,36 @@ fun PartyScreen(
     )
 }
 
-// ---- Starting ----
+// ---- Joining ----
 
 @Composable
-private fun Lobby(service: MusicService, name: String, savedServerState: MutableState<String>, onOpenSettings: () -> Unit) {
-    var savedServer by savedServerState
-    // Typed text is kept here, as a preference only catches up a moment after each key.
-    var typedServer by rememberSaveable { mutableStateOf<String?>(null) }
-    val currentServer = typedServer ?: savedServer
+private fun Lobby(service: MusicService, nameState: MutableState<String>, inviteState: MutableState<String>, onOpenSettings: () -> Unit) {
+    var name by nameState
+    var invite by inviteState
+    val savedServer by rememberPreference(PartyServerKey, defaultValue = "")
+    var askingName by remember { mutableStateOf(false) }
 
-    fun create() {
-        val server = PartyServer.url(currentServer)
-            ?: return service.partyNotice("Type your party server's address.")
-        if (name.isBlank()) return service.partyNotice("Set your display name in Settings > Integrations first, so people know who you are.")
-        savedServer = currentServer.trim()
-        service.party.create(server, name)
+    fun join(name: String) {
+        val invited = PartyServer.parseInvite(invite)
+            ?: return service.partyNotice("Paste the whole invite, like party.example.com/ABCD1234.")
+        val server = invited.server ?: PartyServer.url(savedServer)
+            ?: return service.partyNotice("That code needs its server. Ask for the full invite.")
+        if (name.isBlank()) {
+            askingName = true
+            return
+        }
+        service.party.join(server, invited.code, name)
+    }
+
+    if (askingName) {
+        PartyNameDialog(
+            name,
+            onDone = {
+                name = it
+                join(it)
+            },
+            onDismiss = { askingName = false },
+        )
     }
 
     Text(
@@ -174,20 +197,33 @@ private fun Lobby(service: MusicService, name: String, savedServerState: Mutable
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
     )
-    PreferenceGroup(title = "Start a party") {
+    PreferenceGroup(title = "Join a party") {
         Tile {
-            PartyAddressField(currentServer, { typedServer = it }, "Server", "party.example.com", ::create)
-            FilledTonalButton(onClick = ::create, modifier = Modifier.padding(top = 12.dp)) { Text("Start") }
+            PartyAddressField(invite, { invite = it }, "Invite", "party.example.com/ABCD1234") { join(name) }
+            Button(onClick = { join(name) }, modifier = Modifier.padding(top = 12.dp)) { Text("Join") }
         }
     }
     PreferenceGroup {
         PreferenceEntry(
-            title = { Text("Join a party or change your name") },
+            title = { Text("Start a party or change your name") },
             description = "In Settings > Integrations",
             icon = { Icon(painterResource(R.drawable.settings), null) },
             onClick = onOpenSettings,
         )
     }
+}
+
+/** Asks for the name others in a party see. */
+@Composable
+internal fun PartyNameDialog(name: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    TextFieldDialog(
+        title = { Text("Display name") },
+        initialTextFieldValue = TextFieldValue(name, selection = TextRange(name.length)),
+        isInputValid = { it.isNotBlank() },
+        // The keyboard's Done button doesn't check that it's valid.
+        onDone = { typed -> typed.trim().take(MAX_NAME_LENGTH).takeIf { it.isNotEmpty() }?.let(onDone) },
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable

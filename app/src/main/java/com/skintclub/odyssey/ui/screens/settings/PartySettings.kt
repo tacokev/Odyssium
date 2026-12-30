@@ -16,8 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.skintclub.odyssey.LocalPlayerConnection
@@ -28,58 +26,59 @@ import com.skintclub.odyssey.party.PartyServer
 import com.skintclub.odyssey.party.PartyStatus
 import com.skintclub.odyssey.ui.component.PreferenceEntry
 import com.skintclub.odyssey.ui.component.PreferenceGroup
-import com.skintclub.odyssey.ui.component.TextFieldDialog
 import com.skintclub.odyssey.ui.component.preferenceTile
 import com.skintclub.odyssey.ui.screens.PARTY_ROUTE
 import com.skintclub.odyssey.ui.screens.PartyAddressField
+import com.skintclub.odyssey.ui.screens.PartyNameDialog
 import com.skintclub.odyssey.ui.screens.PartyWaiting
 import com.skintclub.odyssey.utils.rememberPreference
 
-private const val MAX_NAME_LENGTH = 50
-
-/** Integrations' "Listening party": this person's display name, and joining with an invite.
- * Everything else about a party is on its own page. */
+/** Integrations' "Listening party": this person's display name, and starting a party.
+ * Joining one, and everything else about it, is on the party's own page. */
 @Composable
 fun PartySettings(navController: NavController) {
     val service = LocalPlayerConnection.current?.service ?: return
     val state by service.party.state.collectAsState()
     var name by rememberPreference(PartyNameKey, defaultValue = "")
-    val savedServer by rememberPreference(PartyServerKey, defaultValue = "")
-    var invite by rememberSaveable { mutableStateOf("") }
+    var savedServer by rememberPreference(PartyServerKey, defaultValue = "")
+    // Typed text is kept here, as a preference only catches up a moment after each key.
+    var typedServer by rememberSaveable { mutableStateOf<String?>(null) }
+    val currentServer = typedServer ?: savedServer
     var editingName by remember { mutableStateOf(false) }
-    // Set from joining here until let in, which opens the party's page.
-    var joining by rememberSaveable { mutableStateOf(false) }
+    // Whether the name is being asked for in order to start.
+    var startAfterName by remember { mutableStateOf(false) }
+    // Set from starting here until the party's ready, which opens its page.
+    var starting by rememberSaveable { mutableStateOf(false) }
 
     fun openParty() = navController.navigate(PARTY_ROUTE) { launchSingleTop = true }
 
-    fun join() {
-        val invited = PartyServer.parseInvite(invite)
-            ?: return service.partyNotice("Paste the whole invite, like party.example.com/ABCD1234.")
-        val server = invited.server ?: PartyServer.url(savedServer)
-            ?: return service.partyNotice("That code needs its server. Ask for the full invite.")
+    fun start(name: String) {
+        val server = PartyServer.url(currentServer)
+            ?: return service.partyNotice("Type your party server's address.")
         if (name.isBlank()) {
-            service.partyNotice("Set your display name first, so people know who you are.")
+            startAfterName = true
             editingName = true
             return
         }
-        joining = true
-        service.party.join(server, invited.code, name)
+        savedServer = currentServer.trim()
+        starting = true
+        service.party.create(server, name)
     }
 
     val inRoom = state.room != null
     LaunchedEffect(inRoom) {
-        if (!inRoom || !joining) return@LaunchedEffect
-        joining = false
-        invite = ""
+        if (!inRoom || !starting) return@LaunchedEffect
+        starting = false
         openParty()
     }
 
     if (editingName) {
-        TextFieldDialog(
-            title = { Text("Display name") },
-            initialTextFieldValue = TextFieldValue(name, selection = TextRange(name.length)),
-            isInputValid = { it.isNotBlank() },
-            onDone = { name = it.trim().take(MAX_NAME_LENGTH) },
+        PartyNameDialog(
+            name,
+            onDone = {
+                name = it
+                if (startAfterName) start(it)
+            },
             onDismiss = { editingName = false },
         )
     }
@@ -89,7 +88,10 @@ fun PartySettings(navController: NavController) {
             title = { Text("Display name") },
             description = name.ifBlank { "Not set. This is what others in a party see." },
             icon = { Icon(painterResource(R.drawable.person), null) },
-            onClick = { editingName = true },
+            onClick = {
+                startAfterName = false
+                editingName = true
+            },
         )
         when {
             inRoom -> PreferenceEntry(
@@ -102,8 +104,8 @@ fun PartySettings(navController: NavController) {
                 PartyWaiting(state, onCancel = service.party::leave)
             }
             else -> Column(Modifier.preferenceTile().padding(16.dp)) {
-                PartyAddressField(invite, { invite = it }, "Invite", "party.example.com/ABCD1234", ::join)
-                Button(onClick = ::join, modifier = Modifier.padding(top = 12.dp)) { Text("Join a party") }
+                PartyAddressField(currentServer, { typedServer = it }, "Server", "party.example.com") { start(name) }
+                Button(onClick = { start(name) }, modifier = Modifier.padding(top = 12.dp)) { Text("Start a party") }
             }
         }
     }
