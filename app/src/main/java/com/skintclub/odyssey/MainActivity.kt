@@ -1321,6 +1321,7 @@ class MainActivity : ComponentActivity() {
                         // with automatic checks on, and not a version the user chose to skip.
                         var availableUpdate by remember { mutableStateOf<AppRelease?>(null) }
                         LaunchedEffect(Unit) {
+                            if (!BuildConfig.UPDATE_CHECK) return@LaunchedEffect
                             val prefs = dataStore.data.first()
                             if (!(prefs[AutoUpdateCheckKey] ?: true)) return@LaunchedEffect
                             val now = System.currentTimeMillis()
