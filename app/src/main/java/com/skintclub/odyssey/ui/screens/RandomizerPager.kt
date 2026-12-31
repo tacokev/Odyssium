@@ -56,16 +56,19 @@ fun RandomizerPager(
             }
         }
     }
-    // Only a fresh pick slides. Swipes move the history's position too, and while one is still
-    // settling the pager is moving, which would look just like a pick in need of a slide.
+    // Only a fresh pick slides, or a move by the player's next and previous buttons. Swipes move
+    // the history's position too, and while one is still settling the pager is moving, which would
+    // look just like a pick in need of a slide.
     LaunchedEffect(history.pickCount) {
         val target = history.position
         if (target < 0 || target == pagerState.settledPage && !pagerState.isScrollInProgress) return@LaunchedEffect
         slideTarget[0] = target
+        // Going back slides the other way.
+        val from = if (target < pagerState.currentPage) target + 1 else target - 1
         // Mid-slide (or further away), start from the page just before it, so the new pick
         // always slides one full page in straight away.
-        if (target > 0 && (pagerState.isScrollInProgress || pagerState.currentPage != target - 1)) {
-            pagerState.scrollToPage(target - 1)
+        if (from in picks.indices && (pagerState.isScrollInProgress || pagerState.currentPage != from)) {
+            pagerState.scrollToPage(from)
         }
         pagerState.animateScrollToPage(
             target,

@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerConnection(
@@ -105,6 +106,10 @@ class PlayerConnection(
         currentMediaItemIndex.value = player.currentMediaItemIndex
         shuffleModeEnabled.value = player.shuffleModeEnabled
         repeatMode.value = player.repeatMode
+
+        scope.launch {
+            service.randomizerButtons.enabled.collect { updateCanSkipPreviousAndNext() }
+        }
     }
 
     fun playQueue(queue: Queue) {
@@ -128,15 +133,36 @@ class PlayerConnection(
     }
 
     fun seekToNext() {
+        if (service.randomizerButtons.active) return service.randomizerButtons.next(playWhenReady = true)
         player.seekToNext()
         player.prepare()
         player.playWhenReady = true
     }
 
     fun seekToPrevious() {
+        if (service.randomizerButtons.active) {
+            return service.randomizerButtons.previous(restarts = true, playWhenReady = true)
+        }
         player.seekToPrevious()
         player.prepare()
         player.playWhenReady = true
+    }
+
+    /** Swiping the cover or the mini player to the next episode. */
+    fun swipeToNext() {
+        if (service.randomizerButtons.active) {
+            service.randomizerButtons.next()
+        } else if (player.nextMediaItemIndex != -1) {
+            player.seekToNext()
+        }
+    }
+
+    fun swipeToPrevious() {
+        if (service.randomizerButtons.active) {
+            service.randomizerButtons.previous(restarts = false)
+        } else if (player.previousMediaItemIndex != -1) {
+            player.seekToPreviousMediaItem()
+        }
     }
 
     override fun onPlaybackStateChanged(state: Int) {
@@ -197,7 +223,7 @@ class PlayerConnection(
             canSkipPrevious.value = player.isCommandAvailable(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) ||
                 !window.isLive() ||
                 player.isCommandAvailable(COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-            canSkipNext.value = window.isLive() &&
+            canSkipNext.value = service.randomizerButtons.active || window.isLive() &&
                 window.isDynamic ||
                 player.isCommandAvailable(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         } else {

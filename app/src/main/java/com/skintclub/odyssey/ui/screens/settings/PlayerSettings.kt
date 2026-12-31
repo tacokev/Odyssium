@@ -47,6 +47,7 @@ import com.skintclub.odyssey.constants.BluetoothSeekButtonsKey
 import com.skintclub.odyssey.constants.AutoSkipNextOnErrorKey
 import com.skintclub.odyssey.constants.PersistentQueueKey
 import com.skintclub.odyssey.constants.RadioModeKey
+import com.skintclub.odyssey.constants.RandomizerButtonsKey
 import com.skintclub.odyssey.constants.SkipAdsKey
 import com.skintclub.odyssey.constants.SkipSilenceKey
 import com.skintclub.odyssey.constants.StopMusicOnTaskClearKey
@@ -73,6 +74,7 @@ fun PlayerSettings(
     val (radioMode, onRadioModeChange) = rememberPreference(RadioModeKey, defaultValue = false)
     val (audioNormalization, onAudioNormalizationChange) = rememberPreference(AudioNormalizationKey, defaultValue = true)
     val (autoSkipNextOnError, onAutoSkipNextOnErrorChange) = rememberPreference(AutoSkipNextOnErrorKey, defaultValue = false)
+    val (randomizerButtons, onRandomizerButtonsChange) = rememberPreference(RandomizerButtonsKey, defaultValue = false)
     val (bluetoothSeek, onBluetoothSeekChange) = rememberPreference(BluetoothSeekButtonsKey, defaultValue = false)
     var rewindSeconds by rememberPreference(BluetoothRewindSecondsKey, defaultValue = BLUETOOTH_SEEK_DEFAULT_SECONDS)
     var fastForwardSeconds by rememberPreference(BluetoothFastForwardSecondsKey, defaultValue = BLUETOOTH_SEEK_DEFAULT_SECONDS)
@@ -158,6 +160,13 @@ fun PlayerSettings(
                 icon = { Icon(painterResource(R.drawable.skip_next), null) },
                 checked = autoSkipNextOnError,
                 onCheckedChange = onAutoSkipNextOnErrorChange,
+            )
+            SwitchPreference(
+                title = { Text(stringResource(R.string.randomizer_buttons)) },
+                description = stringResource(R.string.randomizer_buttons_desc),
+                icon = { Icon(painterResource(R.drawable.shuffle), null) },
+                checked = randomizerButtons,
+                onCheckedChange = onRandomizerButtonsChange,
             )
             SwitchPreference(
                 title = { Text(stringResource(R.string.bluetooth_seek_buttons)) },
