@@ -60,10 +60,12 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.skintclub.odyssey.LocalPlayerConnection
-import com.skintclub.odyssey.club.CLUB_WEB_HOST
 import com.skintclub.odyssey.club.ClubBanner
 import com.skintclub.odyssey.club.ClubLink
+import com.skintclub.odyssey.club.isBadge
 import com.skintclub.odyssey.club.parseClubLink
+import com.skintclub.odyssey.club.url
+import com.skintclub.odyssey.constants.HideBadgeBannersKey
 import com.skintclub.odyssey.constants.HomeHiddenSectionsKey
 import com.skintclub.odyssey.constants.HomeSectionOrderKey
 import com.skintclub.odyssey.extensions.togglePlayPause
@@ -120,6 +122,10 @@ fun AlternateHome(
     val hiddenSections by rememberPreference(HomeHiddenSectionsKey, defaultValue = emptySet())
     val sections = remember(sectionOrder, hiddenSections) {
         HomeSection.ordered(sectionOrder).filter { it.id !in hiddenSections }
+    }
+    val hideBadgeBanners by rememberPreference(HideBadgeBannersKey, defaultValue = true)
+    val banners = remember(feed.banners, hideBadgeBanners) {
+        if (hideBadgeBanners) feed.banners.filterNot { it.isBadge } else feed.banners
     }
     val playerConnection = LocalPlayerConnection.current
     val playingId = playerConnection?.mediaMetadata?.collectAsState()?.value?.id
@@ -204,10 +210,10 @@ fun AlternateHome(
                 }
 
                 HomeSection.Banners -> {
-                    if (feed.banners.isNotEmpty()) {
+                    if (banners.isNotEmpty()) {
                         item(key = "banners") {
                             Banners(
-                                banners = feed.banners,
+                                banners = banners,
                                 onClick = { banner -> openBanner(context, banner, onOpenLink) },
                                 modifier = Modifier.padding(top = 28.dp),
                             )
@@ -486,8 +492,7 @@ private fun Banners(
 /** Opens what [banner] links to: club content and groupings in the app, anything else (the
  * radio page, the free trial...) in the browser. */
 private fun openBanner(context: Context, banner: ClubBanner, onOpenLink: (ClubLink) -> Unit) {
-    val link = banner.hyperlink?.trim()?.takeIf { it.isNotEmpty() } ?: return
-    val url = if (link.startsWith("/")) "https://$CLUB_WEB_HOST$link" else link
+    val url = banner.url ?: return
     parseClubLink(url)?.let {
         onOpenLink(it)
         return

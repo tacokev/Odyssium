@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.constants.HideBadgeBannersKey
 import com.skintclub.odyssey.constants.HomeHiddenSectionsKey
 import com.skintclub.odyssey.constants.HomeSectionOrderKey
 import com.skintclub.odyssey.ui.component.ExpressiveLargeTopAppBar
@@ -59,6 +60,7 @@ fun HomeLayoutSettings(navController: NavController) {
     val largeTopBar = rememberLargeTopBarScrollBehavior()
     var savedOrder by rememberPreference(HomeSectionOrderKey, defaultValue = "")
     var hidden by rememberPreference(HomeHiddenSectionsKey, defaultValue = emptySet())
+    var hideBadges by rememberPreference(HideBadgeBannersKey, defaultValue = true)
     // Dragged here, and only saved once dropped.
     var order by remember { mutableStateOf(HomeSection.ordered(savedOrder)) }
 
@@ -121,30 +123,35 @@ fun HomeLayoutSettings(navController: NavController) {
                             )
                         },
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 16.dp)) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.draggableHandle(onDragStopped = { save() }).padding(16.dp),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.drag_handle),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 16.dp)) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.draggableHandle(onDragStopped = { save() }).padding(16.dp),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.drag_handle),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                                Text(section.title, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    section.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            ExpressiveSwitch(
+                                checked = section.id !in hidden,
+                                onCheckedChange = { shown -> hidden = if (shown) hidden - section.id else hidden + section.id },
+                                modifier = Modifier.padding(start = 12.dp),
                             )
                         }
-                        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                            Text(section.title, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                section.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        if (section == HomeSection.Banners && section.id !in hidden) {
+                            HideBadgesRow(checked = hideBadges, onCheckedChange = { hideBadges = it })
                         }
-                        ExpressiveSwitch(
-                            checked = section.id !in hidden,
-                            onCheckedChange = { shown -> hidden = if (shown) hidden - section.id else hidden + section.id },
-                            modifier = Modifier.padding(start = 12.dp),
-                        )
                     }
                 }
             }
@@ -156,8 +163,9 @@ fun HomeLayoutSettings(navController: NavController) {
                         order = HomeSection.entries
                         save()
                         hidden = emptySet()
+                        hideBadges = true
                     },
-                    enabled = hidden.isNotEmpty() || order != HomeSection.entries.toList(),
+                    enabled = hidden.isNotEmpty() || !hideBadges || order != HomeSection.entries.toList(),
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text("Reset to default")
@@ -178,4 +186,23 @@ fun HomeLayoutSettings(navController: NavController) {
             }
         },
     )
+}
+
+/** The club banners' own setting, inside their card and lined up with its text. */
+@Composable
+private fun HideBadgesRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Hide badges", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Leave out banners that link to a badge",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ExpressiveSwitch(checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.padding(start = 12.dp))
+    }
 }
