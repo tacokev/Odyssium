@@ -20,12 +20,14 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.constants.PartyHistoryKey
 import com.skintclub.odyssey.constants.PartyNameKey
 import com.skintclub.odyssey.constants.PartyServerKey
 import com.skintclub.odyssey.party.PartyServer
 import com.skintclub.odyssey.party.PartyStatus
 import com.skintclub.odyssey.ui.component.PreferenceEntry
 import com.skintclub.odyssey.ui.component.PreferenceGroup
+import com.skintclub.odyssey.ui.component.SwitchPreference
 import com.skintclub.odyssey.ui.component.preferenceTile
 import com.skintclub.odyssey.ui.screens.PARTY_ROUTE
 import com.skintclub.odyssey.ui.screens.PartyAddressField
@@ -44,6 +46,7 @@ fun PartySettings(navController: NavController) {
     // Typed text is kept here, as a preference only catches up a moment after each key.
     var typedServer by rememberSaveable { mutableStateOf<String?>(null) }
     val currentServer = typedServer ?: savedServer
+    val (partyHistory, onPartyHistoryChange) = rememberPreference(PartyHistoryKey, defaultValue = true)
     var editingName by remember { mutableStateOf(false) }
     // Whether the name is being asked for in order to start.
     var startAfterName by remember { mutableStateOf(false) }
@@ -108,5 +111,12 @@ fun PartySettings(navController: NavController) {
                 Button(onClick = { start(name) }, modifier = Modifier.padding(top = 12.dp)) { Text("Start a party") }
             }
         }
+        SwitchPreference(
+            title = { Text("Party episodes in history") },
+            description = "Show episodes you listened to in a party in your history. When off, their progress isn't saved either.",
+            icon = { Icon(painterResource(R.drawable.history), null) },
+            checked = partyHistory,
+            onCheckedChange = onPartyHistoryChange,
+        )
     }
 }

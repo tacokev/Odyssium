@@ -13,15 +13,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.ResolvingDataSource
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.google.gson.annotations.SerializedName
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubContent
@@ -35,8 +30,9 @@ import com.skintclub.odyssey.club.videoThumbnailUrl
 import com.skintclub.odyssey.club.withLocalPlaylists
 import com.skintclub.odyssey.constants.ClubViewerIdKey
 import com.skintclub.odyssey.playback.DownloadUtil
-import com.skintclub.odyssey.playback.ODYSSEY_MEDIA_HOST
 import com.skintclub.odyssey.playback.ODYSSEY_VIDEO_URI_SCHEME
+import com.skintclub.odyssey.playback.downloadedVideoSourceFactory
+import com.skintclub.odyssey.playback.videoStreamDataSource
 import com.skintclub.odyssey.utils.dataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -55,7 +51,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import timber.log.Timber
 
 /** One video in the player's list - what [VideoPlayerActivity] is handed, so it doesn't need
@@ -152,7 +147,7 @@ class VideoPlayerViewModel @Inject constructor(
     private var loadJob: Job? = null
 
     private val exoPlayer: ExoPlayer = ExoPlayer.Builder(application)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(createDataSourceFactory()))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(videoStreamDataSource(application) { source?.cookieHeader }))
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -392,35 +387,7 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
-    /** Reads a downloaded video, and nothing else: no network, and no writing to the downloads. */
-    private val downloadedSourceFactory = ProgressiveMediaSource.Factory(
-        CacheDataSource.Factory()
-            .setCache(downloadUtil.downloadCache)
-            .setCacheWriteDataSinkFactory(null),
-    )
-
-    /** Every request to the club's media hosts carries the current video's CloudFront cookies,
-     * the way the club site's player sends them - including each segment of an HLS stream. */
-    private fun createDataSourceFactory(): ResolvingDataSource.Factory {
-        val upstream = DefaultDataSource.Factory(
-            getApplication(),
-            OkHttpDataSource.Factory(OkHttpClient.Builder().build()).setUserAgent(USER_AGENT),
-        )
-        return ResolvingDataSource.Factory(upstream) { spec ->
-            val host = spec.uri.host.orEmpty()
-            if (!host.endsWith(CLUB_DOMAIN, ignoreCase = true)) return@Factory spec
-            val headers = buildMap {
-                source?.cookieHeader?.let { put("Cookie", it) }
-                put("Sec-Fetch-Dest", "video")
-                // The media CDN rejects requests without a Range header (see
-                // resolveOdysseyDataSpec); only forced when ExoPlayer isn't sending its own.
-                if (host == ODYSSEY_MEDIA_HOST && spec.position == 0L && spec.length == C.LENGTH_UNSET.toLong()) {
-                    put("Range", "bytes=0-")
-                }
-            }
-            spec.withAdditionalHeaders(headers)
-        }
-    }
+    private val downloadedSourceFactory = downloadedVideoSourceFactory(downloadUtil.downloadCache)
 
     override fun onCleared() {
         exoPlayer.removeListener(listener)
@@ -429,8 +396,5 @@ class VideoPlayerViewModel @Inject constructor(
 
     private companion object {
         const val RESTART_THRESHOLD_MS = 3_000L
-        const val CLUB_DOMAIN = "adventuresinodyssey.com"
-        const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     }
 }

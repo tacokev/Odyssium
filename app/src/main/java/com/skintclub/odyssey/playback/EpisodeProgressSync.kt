@@ -30,18 +30,19 @@ private val clubContentIdRegex = Regex("""[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?""")
  * two syncs isn't lost), and "Completed" when it plays through to the end.
  *
  * [scope] is read on each use rather than captured, since [MusicService] replaces its scope
- * after it's been cancelled.
+ * after it's been cancelled. Nothing is saved or sent for an item [keepsProgress] turns down.
  */
 class EpisodeProgressSync(
     private val context: Context,
     private val player: Player,
     private val clubClient: ClubClient,
+    private val keepsProgress: (MediaItem) -> Boolean = { true },
     private val scope: () -> CoroutineScope,
 ) : Player.Listener {
     private var tickJob: Job? = null
 
     /** The episode [player] is on, remembered so a transition can still report the one it left. */
-    private var currentId: String? = player.currentMediaItem?.mediaId
+    private var current: MediaItem? = player.currentMediaItem
 
     init {
         player.addListener(this)
@@ -56,19 +57,19 @@ class EpisodeProgressSync(
         tickJob?.cancel()
         // isPlaying also drops while buffering; only an actual pause is worth a report.
         if (!player.playWhenReady && player.playbackState == Player.STATE_READY) {
-            send(currentId, player.currentPosition, STATUS_IN_PROGRESS, player.duration)
+            send(current, player.currentPosition, STATUS_IN_PROGRESS, player.duration)
         }
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         // Moving on by itself means the previous episode played to its end.
-        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) send(currentId, null, STATUS_COMPLETED)
-        currentId = mediaItem?.mediaId
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) send(current, null, STATUS_COMPLETED)
+        current = mediaItem
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         // The last episode in the queue finishing doesn't transition anywhere.
-        if (playbackState == Player.STATE_ENDED) send(currentId, null, STATUS_COMPLETED)
+        if (playbackState == Player.STATE_ENDED) send(current, null, STATUS_COMPLETED)
     }
 
     private fun startTicking() {
@@ -76,7 +77,7 @@ class EpisodeProgressSync(
         tickJob = scope().launch {
             while (isActive) {
                 delay(PROGRESS_SYNC_INTERVAL_MS)
-                if (player.isPlaying) send(currentId, player.currentPosition, STATUS_IN_PROGRESS, player.duration)
+                if (player.isPlaying) send(current, player.currentPosition, STATUS_IN_PROGRESS, player.duration)
             }
         }
     }
@@ -85,8 +86,9 @@ class EpisodeProgressSync(
      * and there's a club session, sends it to the club, in the background. [durationMs] is the
      * episode's length when known. Never throws: the service's scope has no SupervisorJob, so
      * a failure here must not escape and cancel everything else running in it. */
-    private fun send(contentId: String?, positionMs: Long?, status: String, durationMs: Long? = null) {
-        if (contentId == null || !clubContentIdRegex.matches(contentId)) return
+    private fun send(item: MediaItem?, positionMs: Long?, status: String, durationMs: Long? = null) {
+        val contentId = item?.mediaId ?: return
+        if (!clubContentIdRegex.matches(contentId) || !keepsProgress(item)) return
         val timestamp = Instant.now()
         scope().launch {
             try {

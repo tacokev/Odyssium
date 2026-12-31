@@ -89,6 +89,9 @@ import com.skintclub.odyssey.party.PartyMessage
 import com.skintclub.odyssey.party.PartyPlayback
 import com.skintclub.odyssey.party.PartyPlayer
 import com.skintclub.odyssey.party.PartyTrack
+import com.skintclub.odyssey.party.PartyVideos
+import com.skintclub.odyssey.party.isPartyItem
+import com.skintclub.odyssey.party.isPartyVideo
 import com.skintclub.odyssey.party.PartySessionStore
 import com.skintclub.odyssey.party.PartyStatus
 import com.skintclub.odyssey.party.partyMediaItem
@@ -231,6 +234,12 @@ class MusicService :
     /** Whether a party has the player, rather than this person's own queue. */
     private val _partyActive = MutableStateFlow(false)
     val partyActive: StateFlow<Boolean> = _partyActive.asStateFlow()
+
+    private lateinit var partyVideos: PartyVideos
+
+    /** Whether the player is on a party's video, so there's something to watch. */
+    private val _partyVideo = MutableStateFlow(false)
+    val partyVideo: StateFlow<Boolean> = _partyVideo.asStateFlow()
     private var ownPlayback: OwnPlayback? = null
 
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
@@ -261,8 +270,9 @@ class MusicService :
                 .setSeekForwardIncrementMs(10000)
                 .build()
                 .apply {
-                    // Audio-only app: the club's video content ("Play videos as audio") has
-                    // its video track skipped entirely rather than decoded to nowhere.
+                    // The club's video content ("Play videos as audio") has its video track
+                    // skipped entirely rather than decoded to nowhere. Only a party's videos
+                    // are watched on this player (see setVideoEnabled).
                     trackSelectionParameters = trackSelectionParameters
                         .buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
@@ -278,7 +288,7 @@ class MusicService :
                     addListener(adSkipper)
                     addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
                 }
-        episodeProgressSync = EpisodeProgressSync(this, player, clubClient) { scope }
+        episodeProgressSync = EpisodeProgressSync(this, player, clubClient, ::keepsHistory) { scope }
         partyFollower = PartyFollower(player, party, partyScope, SystemClock::elapsedRealtime, partyPlayback)
         controls = PartyPlayer(player, party, partyFollower, partyActive, partyScope)
         party.notices.collect(partyScope, ::partyNotice)
@@ -581,7 +591,9 @@ class MusicService :
 
     private val partyPlayback = object : PartyPlayback {
         override suspend fun itemFor(track: PartyTrack): MediaItem {
-            val item = partyMediaItem(clubClient, track)
+            val item = partyMediaItem(clubClient, partyVideos, track)
+            setVideoEnabled(item.isPartyVideo)
+            if (item.isPartyVideo) return item
             // A finished download is what plays, and Radio Mode's isn't timed like the club version.
             if (item.localConfiguration?.uri?.scheme != ODYSSEY_RADIO_URI_SCHEME &&
                 isFullyCached(track.id, downloadCache) &&
@@ -614,6 +626,7 @@ class MusicService :
 
         override fun release(replaced: Boolean) {
             player.pauseAtEndOfMediaItems = false
+            setVideoEnabled(false)
             _partyActive.value = false
             val own = ownPlayback ?: return
             ownPlayback = null
@@ -640,6 +653,18 @@ class MusicService :
         }
     }
 
+    private fun setVideoEnabled(enabled: Boolean) {
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+            .build()
+    }
+
+    /** Whether [item] goes in the listen history, and has its progress kept. A party's video
+     * doesn't, as videos don't outside one either. */
+    private fun keepsHistory(item: MediaItem): Boolean =
+        !item.isPartyItem || (!item.isPartyVideo && dataStore.get(PartyHistoryKey, true))
+
     fun clearAutomix() {
         filesDir.resolve(PERSISTENT_QUEUE_FILE).delete()
         automixItems.value = emptyList()
@@ -660,11 +685,11 @@ class MusicService :
         if (party.state.value.status == PartyStatus.IDLE) partySessions.load()?.let(party::resume)
     }
 
-    /** Adds the Club episode [id] to the party, or for a guest, suggests it to the host. */
+    /** Adds the episode or video [id] to the party, or for a guest, suggests it to the host. */
     fun addToParty(id: String) {
         partyScope.launch {
             val track = try {
-                partyTrack(id)
+                partyTrack(clubClient, id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -806,6 +831,7 @@ class MusicService :
             currentMediaMetadata.value = player.currentMetadata
         }
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) historyRecordedFor = null
+        _partyVideo.value = player.currentMediaItem?.isPartyVideo == true
         if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION) && player.isPlaying) {
             recordHistory()
         }
@@ -856,7 +882,7 @@ class MusicService :
     /** Adds the current item to listen history as soon as it starts playing. */
     private fun recordHistory() {
         val metadata = player.currentMetadata ?: return
-        if (historyRecordedFor == metadata.id) return
+        if (historyRecordedFor == metadata.id || player.currentMediaItem?.let(::keepsHistory) == false) return
         historyRecordedFor = metadata.id
         if (dataStore.get(PauseListenHistoryKey, false)) return
         val viewerId = dataStore[ClubViewerIdKey]
@@ -1028,6 +1054,12 @@ class MusicService :
 
     override fun onPlayerError(error: PlaybackException) {
         logPlaybackError(error)
+        val item = player.currentMediaItem
+        if (item?.isPartyVideo == true) {
+            // Its address doesn't last, so preparing it again as it is would fail again.
+            if (partyVideos.shouldRetry(item.mediaId)) partyFollower.retry() else partyFollower.playbackFailed()
+            return
+        }
         if (retryStream(error)) return
         if (_partyActive.value) {
             // What plays next is up to the host.
@@ -1081,10 +1113,15 @@ class MusicService :
     }
 
     private fun createMediaSourceFactory() =
-        DefaultMediaSourceFactory(
-            createDataSourceFactory(),
-            DefaultExtractorsFactory(),
-        )
+        PartyVideos(
+            this,
+            clubClient,
+            downloadCache,
+            episodes = DefaultMediaSourceFactory(
+                createDataSourceFactory(),
+                DefaultExtractorsFactory(),
+            ),
+        ).also { partyVideos = it }
 
     private fun createRenderersFactory() =
         object : DefaultRenderersFactory(this) {
@@ -1106,7 +1143,7 @@ class MusicService :
     ) {
         val mediaItem = eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
 
-        if (playbackStats.totalPlayTimeMs > 0 && !dataStore.get(PauseListenHistoryKey, false)) {
+        if (playbackStats.totalPlayTimeMs > 0 && keepsHistory(mediaItem) && !dataStore.get(PauseListenHistoryKey, false)) {
             database.query {
                 incrementTotalPlayTime(mediaItem.mediaId, playbackStats.totalPlayTimeMs)
                 updateLatestEventPlayTime(mediaItem.mediaId, playbackStats.totalPlayTimeMs)

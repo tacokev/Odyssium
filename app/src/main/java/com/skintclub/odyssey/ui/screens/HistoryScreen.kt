@@ -52,6 +52,9 @@ import com.skintclub.odyssey.ui.menu.OdysseyEpisodeMenu
 import com.skintclub.odyssey.ui.menu.SongMenu
 import com.skintclub.odyssey.ui.utils.backToMain
 import com.skintclub.odyssey.utils.joinByBullet
+import com.skintclub.odyssey.club.SecretEpisode
+import com.skintclub.odyssey.club.parseSecretEpisodePath
+import com.skintclub.odyssey.club.secretEpisodeMap
 import com.skintclub.odyssey.constants.ResumeFromHistoryKey
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.DateAgo
@@ -91,6 +94,12 @@ fun HistoryScreen(
         playerConnection.playQueue(
             OdysseyQueue(context, episode.queue, episode.queueIndex, startPositionMs = position),
         )
+    }
+
+    /** Plays the secret episode [id], which may be one heard in a party that isn't kept here. */
+    fun playSecret(id: String) {
+        val path = parseSecretEpisodePath(id) ?: return
+        playerConnection.playQueue(OdysseyQueue(context, listOf(secretEpisodeMap(SecretEpisode(path))), 0))
     }
 
     LazyColumn(
@@ -175,7 +184,8 @@ fun HistoryScreen(
                                             if (event.song.id == mediaMetadata?.id) {
                                                 playerConnection.player.togglePlayPause()
                                             } else {
-                                                episodeById[event.song.id]?.let { play(it, progress) }
+                                                val episode = episodeById[event.song.id]
+                                                if (episode != null) play(episode, progress) else playSecret(event.song.id)
                                             }
                                         },
                                         onLongClick = {

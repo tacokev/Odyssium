@@ -77,6 +77,11 @@ private class PlayerUiState {
     var bufferedMs by mutableLongStateOf(0L)
     var durationMs by mutableLongStateOf(0L)
     var hasNext by mutableStateOf(false)
+    var hasPrevious by mutableStateOf(false)
+
+    // Not for a guest in a listening party.
+    var canSeek by mutableStateOf(false)
+    var canSetSpeed by mutableStateOf(false)
     var hasCaptions by mutableStateOf(false)
     var captionsOn by mutableStateOf(false)
     var speed by mutableFloatStateOf(1f)
@@ -88,7 +93,10 @@ private class PlayerUiState {
         positionMs = player.currentPosition.coerceAtLeast(0)
         bufferedMs = player.bufferedPosition.coerceAtLeast(0)
         durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        hasNext = player.hasNextMediaItem()
+        hasNext = player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT)
+        hasPrevious = player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)
+        canSeek = player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        canSetSpeed = player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
         hasCaptions = player.currentTracks.containsType(C.TRACK_TYPE_TEXT)
         captionsOn = player.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
         speed = player.playbackParameters.speed
@@ -109,14 +117,18 @@ fun VideoControls(
     isLoading: Boolean,
     isFullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
-    onClose: () -> Unit,
+    onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val state = remember { PlayerUiState() }
     DisposableEffect(player) {
-        state.update(player)
+        // The one given here, as a wrapped player can report its events as coming from inside.
+        val controls = player
+        state.update(controls)
         val listener = object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = state.update(player)
+            override fun onEvents(player: Player, events: Player.Events) = state.update(controls)
+
+            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) = state.update(controls)
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
@@ -168,6 +180,7 @@ fun VideoControls(
                             poke()
                         },
                         onDoubleTap = { offset ->
+                            if (!state.canSeek) return@detectTapGestures
                             val forward = offset.x > width / 2f
                             val target = if (forward) {
                                 player.currentPosition + SEEK_STEP_MS
@@ -215,10 +228,12 @@ fun VideoControls(
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                 ) {
-                    ControlIcon(
-                        icon = R.drawable.expand_more,
-                        onClick = { if (isFullscreen) onFullscreenChange(false) else onClose() },
-                    )
+                    if (isFullscreen || onClose != null) {
+                        ControlIcon(
+                            icon = R.drawable.expand_more,
+                            onClick = { if (isFullscreen) onFullscreenChange(false) else onClose?.invoke() },
+                        )
+                    }
                     if (isFullscreen && title != null) {
                         Text(
                             text = title,
@@ -247,7 +262,7 @@ fun VideoControls(
                             },
                         )
                     }
-                    Box {
+                    if (state.canSetSpeed) Box {
                         ControlIcon(icon = R.drawable.settings, onClick = { menuOpen = true })
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             Text(
@@ -284,6 +299,7 @@ fun VideoControls(
                         ControlIcon(
                             icon = R.drawable.skip_previous,
                             size = 32.dp,
+                            enabled = state.hasPrevious,
                             onClick = {
                                 player.seekToPrevious()
                                 poke()
@@ -369,7 +385,8 @@ fun VideoControls(
                 positionMs = state.positionMs,
                 bufferedMs = state.bufferedMs,
                 durationMs = state.durationMs,
-                showThumb = controlsVisible || ended,
+                showThumb = state.canSeek && (controlsVisible || ended),
+                enabled = state.canSeek,
                 onScrubbingChange = { scrubbing = it; poke() },
                 onSeek = { player.seekTo(it) },
                 modifier = Modifier
@@ -439,6 +456,7 @@ private fun SeekBar(
     bufferedMs: Long,
     durationMs: Long,
     showThumb: Boolean,
+    enabled: Boolean,
     onScrubbingChange: (Boolean) -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -476,15 +494,15 @@ private fun SeekBar(
                 .fillMaxWidth()
                 // A taller touch target than the bar itself, drawn along its bottom.
                 .height(20.dp)
-                .pointerInput(durationMs) {
-                    if (durationMs <= 0) return@pointerInput
+                .pointerInput(durationMs, enabled) {
+                    if (durationMs <= 0 || !enabled) return@pointerInput
                     detectTapGestures { offset ->
                         onSeek(((offset.x / size.width).coerceIn(0f, 1f) * durationMs).toLong())
                         onScrubbingChange(false)
                     }
                 }
-                .pointerInput(durationMs) {
-                    if (durationMs <= 0) return@pointerInput
+                .pointerInput(durationMs, enabled) {
+                    if (durationMs <= 0 || !enabled) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             scrubFraction = (offset.x / size.width).coerceIn(0f, 1f)
