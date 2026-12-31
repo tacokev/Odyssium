@@ -62,12 +62,15 @@ class DownloadUtil
                     .Factory()
                     .setCache(playerCache)
                     .setUpstreamDataSourceFactory(
-                        odysseyNetworkDataSource(
-                            OkHttpDataSource.Factory(
-                                OkHttpClient
-                                    .Builder()
-                                    .build(),
-                            ).setUserAgent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"),
+                        recordingSourceFile(
+                            playerCache,
+                            odysseyNetworkDataSource(
+                                OkHttpDataSource.Factory(
+                                    OkHttpClient
+                                        .Builder()
+                                        .build(),
+                                ).setUserAgent("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"),
+                            ),
                         ),
                     ),
             ) { dataSpec ->
@@ -75,7 +78,13 @@ class DownloadUtil
             }
         val downloadNotificationHelper = DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)
         val downloadManager: DownloadManager =
-            DownloadManager(context, databaseProvider, downloadCache, dataSourceFactory, Executor(Runnable::run)).apply {
+            DownloadManager(
+                context,
+                databaseProvider,
+                downloadCache,
+                copyingSourceFile(downloadCache, playerCache, dataSourceFactory),
+                Executor(Runnable::run),
+            ).apply {
                 maxParallelDownloads = 3
                 addListener(
                     ExoDownloadService.TerminalStateNotificationHelper(

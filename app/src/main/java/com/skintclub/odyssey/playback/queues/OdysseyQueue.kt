@@ -14,6 +14,7 @@ import com.skintclub.odyssey.extensions.toEnum
 import com.skintclub.odyssey.models.MediaMetadata
 import com.skintclub.odyssey.playback.ODYSSEY_MEDIA_HOST
 import com.skintclub.odyssey.playback.isSignedCookiePath
+import com.skintclub.odyssey.playback.playsRadioVersion
 import com.skintclub.odyssey.utils.dataStore
 import com.skintclub.odyssey.utils.get
 
@@ -159,16 +160,29 @@ const val ODYSSEY_PROMO_URI_SCHEME = "odyssey-promo"
  * the clip is never played as the episode after logging in. */
 fun promoCacheKey(contentId: String) = "promo:$contentId"
 
+/** Added to a promo clip's title. */
+const val PROMO_TITLE_SUFFIX = " (Promo)"
+
+/** Scheme for a placeholder URI that stands in for an episode's radio version, when that plays
+ * because of Radio Mode (see [com.skintclub.odyssey.playback.playsRadioVersion]). */
+const val ODYSSEY_RADIO_MODE_URI_SCHEME = "odyssey-radio-mode"
+
+/** The player's cache key for [contentId]'s radio version in Radio Mode. It's a different file
+ * from the club's, so a part of one must never be continued with the other. */
+fun radioCacheKey(contentId: String) = "radio:$contentId"
+
 /** Set (to true) on the episode map of a free radio episode, which plays without logging in. */
 const val FREE_RADIO_EPISODE_KEY = "free_radio"
 
 /** In "Signed cookie" mode the URI is the bare CDN URL - [resolveOdysseyDataSpec] attaches the
  * current cookie at request time, so a queue built now doesn't carry a cookie that's expired by
  * the time it plays. Content the cookie doesn't cover (see [isSignedCookiePath]) always uses a
- * "Content request" placeholder instead. */
+ * "Content request" placeholder instead. [allowRadioVersion] is for what needs the club's audio
+ * even in Radio Mode. */
 fun odysseyEpisodeToMediaItem(
     context: Context,
     episode: Map<String, Any>,
+    allowRadioVersion: Boolean = true,
 ): MediaItem {
     val downloadUrl = episode["download_url"] as? String ?: ""
     val contentId = episode["id"] as? String
@@ -178,11 +192,14 @@ fun odysseyEpisodeToMediaItem(
     // always streamed with the signed cookie, whatever the load mode.
     val isSecret = episode["secret"] == true
     val isFreeRadio = episode[FREE_RADIO_EPISODE_KEY] == true
+    val isRadioMode = allowRadioVersion && !isFreeRadio && !isSecret && !contentId.isNullOrBlank() && playsRadioVersion(context, contentId)
     // Logged out, an episode plays its promo instead (a free radio episode plays in full).
-    val isPromo = !isFreeRadio && !isSecret && !contentId.isNullOrBlank() && context.dataStore[ClubAccessTokenKey] == null
+    val isPromo = !isFreeRadio && !isRadioMode && !isSecret && !contentId.isNullOrBlank() && context.dataStore[ClubAccessTokenKey] == null
     val url =
         if (isFreeRadio && !contentId.isNullOrBlank()) {
             "$ODYSSEY_RADIO_URI_SCHEME://$contentId"
+        } else if (isRadioMode) {
+            "$ODYSSEY_RADIO_MODE_URI_SCHEME://$contentId"
         } else if (isPromo) {
             "$ODYSSEY_PROMO_URI_SCHEME://$contentId"
         } else if (useContentRequest && !isSecret && !contentId.isNullOrBlank()) {
@@ -192,7 +209,7 @@ fun odysseyEpisodeToMediaItem(
         }
 
     val metadata = odysseyEpisodeToMediaMetadata(context, episode)
-        .let { if (isPromo) it.copy(title = "${it.title} (Promo)") else it }
+        .let { if (isPromo) it.copy(title = it.title + PROMO_TITLE_SUFFIX) else it }
     // image_medium is the episode's own cover; image_large (thumbnailUrl) is its album's.
     val episodeArtwork = (episode["image_medium"] as? String)?.takeIf { it.isNotBlank() && it != metadata.thumbnailUrl }
     val artwork = chosenArtwork(metadata.thumbnailUrl, episodeArtwork, context.dataStore.get(PlayerEpisodeCoverKey, false))
@@ -200,7 +217,13 @@ fun odysseyEpisodeToMediaItem(
     return MediaItem.Builder()
         .setMediaId(metadata.id)
         .setUri(url)
-        .setCustomCacheKey(if (isPromo) promoCacheKey(metadata.id) else metadata.id)
+        .setCustomCacheKey(
+            when {
+                isRadioMode -> radioCacheKey(metadata.id)
+                isPromo -> promoCacheKey(metadata.id)
+                else -> metadata.id
+            },
+        )
         .setTag(metadata)
         .setMediaMetadata(
             androidx.media3.common.MediaMetadata.Builder()

@@ -8,10 +8,13 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.ResolvingDataSource
 import com.skintclub.odyssey.club.AIOClient
 import com.skintclub.odyssey.club.ClubClient
+import com.skintclub.odyssey.club.NoRadioVersionException
 import com.skintclub.odyssey.playback.queues.ODYSSEY_CONTENT_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.ODYSSEY_PROMO_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.promoCacheKey
+import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_MODE_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_URI_SCHEME
+import com.skintclub.odyssey.playback.queues.radioCacheKey
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 import java.io.IOException
@@ -58,6 +61,7 @@ fun resolveOdysseyDataSpec(clubClient: ClubClient, dataSpec: DataSpec): DataSpec
                 ?: throw IOException("No content id in $uri")
             dataSpec.withUri(runBlocking { AIOClient.fetchRadioDownloadUrl(contentId) }.toUri())
         }
+        uri.scheme == ODYSSEY_RADIO_MODE_URI_SCHEME -> resolveRadioMode(clubClient, dataSpec)
         // An episode's promo clip, played while logged out.
         uri.scheme == ODYSSEY_PROMO_URI_SCHEME -> {
             val contentId = uri.authority?.takeIf { it.isNotBlank() }
@@ -85,6 +89,28 @@ fun resolveOdysseyDataSpec(clubClient: ClubClient, dataSpec: DataSpec): DataSpec
         withRealUri.withRequestHeaders(mapOf("Sec-Fetch-Dest" to "audio"))
     } else {
         withRealUri
+    }
+}
+
+/** The radio version of an episode, for Radio Mode. If the website stops offering it, this is what
+ * would have played without Radio Mode, under that audio's own cache key. */
+private fun resolveRadioMode(clubClient: ClubClient, dataSpec: DataSpec): DataSpec {
+    val contentId = dataSpec.uri.authority?.takeIf { it.isNotBlank() } ?: throw IOException("No content id in ${dataSpec.uri}")
+    val loggedIn = runBlocking { clubClient.isLoggedIn() }
+    // The player's own key is the radio version's; a download is keyed as the episode.
+    if (dataSpec.key == contentId && !loggedIn) throw IOException("Log in to download $contentId")
+    fun spec(url: String, key: String) = dataSpec.buildUpon().setUri(url).setKey(key).build()
+    return try {
+        spec(runBlocking { AIOClient.fetchRadioDownloadUrl(contentId) }, radioCacheKey(contentId))
+    } catch (e: NoRadioVersionException) {
+        Timber.w(e, "No radio version to play")
+        if (loggedIn) {
+            val url = runBlocking { clubClient.getContentDownloadUrl(contentId) }
+            if (url.isNullOrBlank()) throw e
+            spec(url, contentId)
+        } else {
+            spec(runBlocking { AIOClient.fetchPromoDownloadUrl(contentId) }, promoCacheKey(contentId))
+        }
     }
 }
 
