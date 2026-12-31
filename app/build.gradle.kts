@@ -28,6 +28,8 @@ android {
         // The Discord application the status shows as, and that signs users in. It must be a
         // Public Client with odyssiumdiscord://oauth2/callback under OAuth2 > Redirects.
         buildConfigField("long", "DISCORD_APP_ID", "1570932702239264839L")
+        // Whether the app looks for new releases on GitHub.
+        buildConfigField("boolean", "UPDATE_CHECK", "true")
     }
     signingConfigs {
         getByName("debug") {
@@ -42,6 +44,15 @@ android {
                 storePassword = System.getenv("MUSIC_DEBUG_SIGNING_STORE_PASSWORD")
                 keyAlias = "debug"
                 keyPassword = System.getenv("MUSIC_DEBUG_SIGNING_KEY_PASSWORD")
+            }
+        }
+        // The nightly workflow's own key, never the release one.
+        System.getenv("NIGHTLY_KEYSTORE_FILE")?.takeIf { it.isNotEmpty() }?.let { path ->
+            create("nightly") {
+                storeFile = file(path)
+                storePassword = System.getenv("NIGHTLY_KEYSTORE_PASSWORD")
+                keyAlias = "nightly"
+                keyPassword = System.getenv("NIGHTLY_KEYSTORE_PASSWORD")
             }
         }
         if (keystorePropertiesFile.exists()) {
@@ -68,6 +79,15 @@ android {
             // TEMP: isolate the debuggable-vs-not perf difference without pulling in R8.
             // Revert before any real debug build.
             isDebuggable = false
+        }
+        // A release build of dev that installs next to the real app; see .github/workflows/nightly.yml.
+        create("nightly") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".nightly"
+            versionNameSuffix = "-nightly" + System.getenv("NIGHTLY_DATE").orEmpty().let { if (it.isEmpty()) "" else ".$it" }
+            signingConfig = signingConfigs.findByName("nightly") ?: signingConfigs.getByName("debug")
+            // The latest release is a different app, so it can't update this one.
+            buildConfigField("boolean", "UPDATE_CHECK", "false")
         }
     }
     flavorDimensions += "version"
@@ -97,6 +117,15 @@ android {
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
+    }
+}
+
+androidComponents {
+    // Nightlies count up by workflow run, as versionCode only changes with a release.
+    onVariants(selector().withBuildType("nightly")) { variant ->
+        System.getenv("NIGHTLY_VERSION_CODE")?.toIntOrNull()?.let { code ->
+            variant.outputs.forEach { it.versionCode.set(code) }
+        }
     }
 }
 

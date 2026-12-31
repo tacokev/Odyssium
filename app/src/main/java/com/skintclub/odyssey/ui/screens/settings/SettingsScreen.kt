@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import com.skintclub.odyssey.ui.component.PreferenceGroup
 import com.skintclub.odyssey.LocalPlayerAwareWindowInsets
+import com.skintclub.odyssey.BuildConfig
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.ui.component.IconButton
 import com.skintclub.odyssey.ui.component.PreferenceEntry
@@ -111,11 +112,13 @@ fun SettingsScreen(
                 icon = { Icon(painterResource(R.drawable.storage), null) },
                 onClick = { navController.navigate("settings/storage") },
             )
-            PreferenceEntry(
-                title = { Text("Updates") },
-                icon = { Icon(painterResource(R.drawable.update), null) },
-                onClick = { navController.navigate("settings/updates") },
-            )
+            if (BuildConfig.UPDATE_CHECK) {
+                PreferenceEntry(
+                    title = { Text("Updates") },
+                    icon = { Icon(painterResource(R.drawable.update), null) },
+                    onClick = { navController.navigate("settings/updates") },
+                )
+            }
             PreferenceEntry(
                 title = { Text(stringResource(R.string.about)) },
                 icon = { Icon(painterResource(R.drawable.info), null) },

@@ -1,0 +1,111 @@
+name: Nightly
+on:
+  schedule:
+    - cron: '17 8 * * *' # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+
+jobs:
+  # Skips the scheduled run when dev is still at the last nightly. Run by hand, it always builds.
+  check:
+    if: github.repository == 'tacokev/Odyssium' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: check
+        run: |
+          last=$(git rev-parse -q --verify 'refs/tags/nightly^{commit}' || true)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
+            echo "Nothing new on dev since the last nightly."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Without a fixed key each nightly would be signed differently and couldn't install over
+      # the last one, so stop here rather than publish that.
+      - name: Decode keystore
+        env:
+          NIGHTLY_KEYSTORE: ${{ secrets.NIGHTLY_KEYSTORE }}
+        run: |
+          if [ -z "$NIGHTLY_KEYSTORE" ]; then
+            echo "::error::The NIGHTLY_KEYSTORE secret isn't set."
+            exit 1
+          fi
+          echo "$NIGHTLY_KEYSTORE" | base64 -d > "$RUNNER_TEMP/nightly.jks"
+
+      - name: set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: "zulu"
+          cache: 'gradle'
+
+      - name: Run jvm tests and build nightly APK
+        env:
+          NIGHTLY_KEYSTORE_PASSWORD: ${{ secrets.NIGHTLY_KEYSTORE_PASSWORD }}
+        run: |
+          export NIGHTLY_KEYSTORE_FILE="$RUNNER_TEMP/nightly.jks"
+          export NIGHTLY_DATE=$(date -u +%Y%m%d)
+          export NIGHTLY_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          ./gradlew testFossDebugUnitTest assembleFossNightly --stacktrace
+          mv app/build/outputs/apk/foss/nightly/*.apk Odyssium-nightly.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly
+          path: Odyssium-nightly.apk
+
+  # Replaces the APK on the "nightly" pre-release. The app's updater reads releases/latest, which
+  # leaves pre-releases out.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly
+      - name: Publish
+        run: |
+          last=$(git rev-parse -q --verify 'refs/tags/nightly^{commit}' || true)
+          {
+            echo "Built from \`dev\` at $GITHUB_SHA on $(date -u +%F). It may be broken. It installs next to the normal app, as Odyssium Nightly."
+            if [ -n "$last" ] && [ "$last" != "$GITHUB_SHA" ]; then
+              echo
+              echo "Changes since the last nightly:"
+              git log --no-merges --max-count=50 --format='- %s (%h)' "$last..$GITHUB_SHA"
+            fi
+          } > notes.md
+
+          if gh release view nightly > /dev/null 2>&1; then
+            gh release upload nightly Odyssium-nightly.apk --clobber
+            gh release edit nightly --notes-file notes.md --prerelease
+            # Last, so a run that failed before this is tried again the next night.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh release create nightly Odyssium-nightly.apk --target "$GITHUB_SHA" \
+              --title "Odyssium Nightly" --notes-file notes.md --prerelease --latest=false
+          fi
