@@ -79,6 +79,7 @@
 # The alternate Home page's saved feed. Without this its list loses its element type (R8 only
 # keeps generic signatures on kept classes), so Gson reads the new content back as plain maps.
 -keep class com.skintclub.odyssey.viewmodels.HomeFeed { <fields>; <init>(...); }
+-keep class com.skintclub.odyssey.viewmodels.Saved* { <fields>; <init>(...); }
 -keep class com.skintclub.odyssey.ui.video.VideoItem { <fields>; <init>(...); }
 # Saved Audiotrivia sessions (also lists, so the same generic-signature caveat applies).
 -keep class com.skintclub.odyssey.audiotrivia.Audiotrivia* { <fields>; <init>(...); }

@@ -50,6 +50,15 @@ fun newContentKind(content: ClubContent, comicIds: Set<String>): NewContentKind?
     else -> null
 }
 
+/** This feed with only the new content the app can open: episodes, podcasts, videos and comics
+ * (articles in [comicIds]). */
+fun HomeFeed.listed(comicIds: Set<String>): HomeFeed {
+    val listed = newContent
+        .mapNotNull { content -> newContentKind(content, comicIds)?.let { content to it } }
+        .take(HOME_NEW_CONTENT_COUNT)
+    return copy(newContent = listed.map { it.first }, kinds = listed.associate { (content, kind) -> content.id to kind })
+}
+
 private val publishedFormat = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 
 /** "Nov 19", from the club's "2026-11-19T00:00:00.000Z"; null if it has no date. */
