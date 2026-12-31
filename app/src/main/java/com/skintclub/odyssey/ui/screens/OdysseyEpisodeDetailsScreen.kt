@@ -129,6 +129,7 @@ fun OdysseyEpisodeDetailsScreen(
     viewModel: OdysseyViewModel,
     albumName: String,
     episodeIndex: Int,
+    startMs: Long = 0L,
 ) {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -267,7 +268,7 @@ fun OdysseyEpisodeDetailsScreen(
             EpisodeHeaderActions(
                 onPlay = {
                     playerConnection.playQueue(
-                        OdysseyQueue(context = context, episodes = album.episodes, startIndex = episodeIndex),
+                        OdysseyQueue(context = context, episodes = album.episodes, startIndex = episodeIndex, startPositionMs = startMs),
                     )
                 },
                 onPlayNext = { playerConnection.playNext(odysseyEpisodeToMediaItem(context, episode)) },

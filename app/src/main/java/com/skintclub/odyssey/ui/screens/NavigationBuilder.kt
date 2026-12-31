@@ -53,7 +53,14 @@ import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 /** Route pattern for [OdysseyEpisodeDetailsScreen], shared with its `popUpTo` callers so
  * repeated shuffles replace the current episode screen instead of stacking a new one each
  * time — back should return to wherever the shuffle chain started, not step through it. */
-const val ODYSSEY_EPISODE_ROUTE = "odyssey_episode/{albumName}/{episodeIndex}?randomizer={randomizer}"
+/** Where an episode page's Play button starts, in milliseconds: the time in the link that opened
+ * the page. */
+private val startMsArgument = navArgument("startMs") {
+    type = NavType.LongType
+    defaultValue = 0L
+}
+
+const val ODYSSEY_EPISODE_ROUTE = "odyssey_episode/{albumName}/{episodeIndex}?randomizer={randomizer}&startMs={startMs}"
 
 /** Whether [entry] is the randomizer's episode page, which swipes through its picks. */
 fun isRandomizerEntry(entry: NavBackStackEntry?): Boolean =
@@ -188,12 +195,13 @@ fun NavGraphBuilder.navigationBuilder(
     }
     screen(
         ODYSSEY_CONTENT_ROUTE,
-        arguments = listOf(navArgument("contentId") { type = NavType.StringType }),
+        arguments = listOf(navArgument("contentId") { type = NavType.StringType }, startMsArgument),
     ) { backStackEntry ->
         OdysseyContentDetailsScreen(
             navController = navController,
             viewModel = odysseyViewModel,
             contentId = backStackEntry.arguments?.getString("contentId").orEmpty(),
+            startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L,
         )
     }
     screen(
@@ -205,6 +213,7 @@ fun NavGraphBuilder.navigationBuilder(
                 type = NavType.BoolType
                 defaultValue = false
             },
+            startMsArgument,
         ),
     ) { backStackEntry ->
         val albumName = backStackEntry.arguments?.getString("albumName").orEmpty()
@@ -218,6 +227,7 @@ fun NavGraphBuilder.navigationBuilder(
             viewModel = odysseyViewModel,
             albumName = albumName,
             episodeIndex = episodeIndex,
+            startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L,
         )
     }
     screen("history") {

@@ -61,7 +61,7 @@
             <!-- Adventures in Odyssey Club links (see ClubLinks.kt). The club doesn't list this
                  app in its assetlinks.json, so Android can't verify the domain: from Android 12
                  on, these only open here once "Open by default" has the link enabled, which
-                 Settings > Account links to. -->
+                 Settings > Integrations links to. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -72,6 +72,7 @@
                 <data android:scheme="https" />
                 <data android:host="app.adventuresinodyssey.com" />
                 <data android:pathPrefix="/content" />
+                <data android:path="/video" />
             </intent-filter>
 
             <!-- Share filter -->

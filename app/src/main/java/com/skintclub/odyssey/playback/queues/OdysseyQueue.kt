@@ -23,16 +23,19 @@ class OdysseyQueue(
     val episodes: List<Map<String, Any>>,
     val startIndex: Int,
     override val preloadItem: MediaMetadata? = null,
-    /** Where in the starting episode to begin, in milliseconds. */
+    /** Where in the starting episode to begin, in milliseconds. A promo always plays from its
+     * start: it's a 30-second clip, so the episode's times don't fit it. */
     val startPositionMs: Long = 0L,
 ) : Queue {
-    override suspend fun getInitialStatus(): Queue.Status =
-        Queue.Status(
+    override suspend fun getInitialStatus(): Queue.Status {
+        val items = episodes.map { odysseyEpisodeToMediaItem(context, it) }
+        return Queue.Status(
             title = episodes.getOrNull(startIndex)?.get("album_name") as? String,
-            items = episodes.map { odysseyEpisodeToMediaItem(context, it) },
+            items = items,
             mediaItemIndex = startIndex,
-            position = startPositionMs,
+            position = if (items.getOrNull(startIndex)?.isPromo == true) 0L else startPositionMs,
         )
+    }
 
     override fun hasNextPage(): Boolean = false
 
@@ -158,6 +161,9 @@ fun chosenArtwork(albumArtwork: String?, episodeArtwork: String?, useEpisodeCove
  * what plays while logged out (other than the free radio episodes). Resolved without logging in
  * through [com.skintclub.odyssey.club.AIOClient.fetchPromoDownloadUrl]. */
 const val ODYSSEY_PROMO_URI_SCHEME = "odyssey-promo"
+
+/** Whether this is an episode's promo clip rather than the episode. */
+val MediaItem.isPromo: Boolean get() = localConfiguration?.uri?.scheme == ODYSSEY_PROMO_URI_SCHEME
 
 /** The player's cache key for [contentId]'s promo clip, kept apart from the episode's own so
  * the clip is never played as the episode after logging in. */

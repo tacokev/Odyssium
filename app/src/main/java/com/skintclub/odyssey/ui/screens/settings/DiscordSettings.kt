@@ -31,6 +31,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.content.pm.verify.domain.DomainVerificationManager
+import android.content.pm.verify.domain.DomainVerificationUserState
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.skintclub.odyssey.club.CLUB_WEB_HOST
 import androidx.navigation.NavController
 import com.skintclub.odyssey.ui.component.preferenceTile
 import com.skintclub.odyssey.ui.component.PreferenceGroup
@@ -44,6 +58,10 @@ import com.skintclub.odyssey.ui.component.SwitchPreference
 import com.skintclub.odyssey.ui.utils.backToMain
 import com.skintclub.odyssey.utils.rememberPreference
 
+/** Whether opening club links in the app is something to turn on (see [ClubLinksPreference]). */
+private val canSetClubLinks = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+/** "Integrations": how the app works with things outside it: club links, and Discord. Neither needs a club login. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscordSettings(
@@ -65,6 +83,9 @@ fun DiscordSettings(
     ) {
         Spacer(Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)))
         Spacer(Modifier.height(LargeTopBarExtraHeight))
+        if (canSetClubLinks) {
+            PreferenceGroup { ClubLinksPreference() }
+        }
         PreferenceGroup {
             if (signedIn) {
                 PreferenceEntry(
@@ -109,7 +130,7 @@ fun DiscordSettings(
     }
 
     ExpressiveLargeTopAppBar(
-        title = stringResource(R.string.discord_integration),
+        title = stringResource(R.string.integrations),
         scrollBehavior = largeTopBar,
         navigationIcon = {
             IconButton(
@@ -129,4 +150,49 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** "Open club links in the app": from Android 12 on, a link to a domain the app can't verify
+ * (the club doesn't list this app) opens in the browser until it's enabled by hand under the
+ * app's "Open by default" settings - this goes straight there, and shows whether it's on.
+ * Earlier versions ask which app to use on the first tap, so there's nothing to set. */
+@Composable
+private fun ClubLinksPreference() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun linksEnabled(): Boolean {
+        val manager = context.getSystemService(DomainVerificationManager::class.java) ?: return false
+        val state = runCatching { manager.getDomainVerificationUserState(context.packageName) }.getOrNull() ?: return false
+        return state.hostToStateMap[CLUB_WEB_HOST] in setOf(
+            DomainVerificationUserState.DOMAIN_STATE_SELECTED,
+            DomainVerificationUserState.DOMAIN_STATE_VERIFIED,
+        )
+    }
+
+    var enabled by remember { mutableStateOf(linksEnabled()) }
+    // Re-checked on coming back from the system settings page.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) enabled = linksEnabled()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    PreferenceEntry(
+        title = { Text("Open club links in the app") },
+        description = if (enabled) {
+            "On - Adventures in Odyssey links open here."
+        } else {
+            "Off - tap, then \"Add link\" and check $CLUB_WEB_HOST."
+        },
+        icon = { Icon(painterResource(R.drawable.add_link), null) },
+        onClick = {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:${context.packageName}")),
+            )
+        },
+    )
 }
