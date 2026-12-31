@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -68,8 +69,9 @@ import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubLink
-import com.skintclub.odyssey.club.isSecretEpisodeId
+import com.skintclub.odyssey.club.formatVideoLength
 import com.skintclub.odyssey.club.parseClubLink
+import com.skintclub.odyssey.club.videoThumbnailUrl
 import com.skintclub.odyssey.constants.PartyNameKey
 import com.skintclub.odyssey.constants.PartyServerKey
 import com.skintclub.odyssey.constants.ThumbnailCornerRadius
@@ -93,6 +95,8 @@ import com.skintclub.odyssey.ui.component.TextFieldDialog
 import com.skintclub.odyssey.ui.component.preferenceTile
 import com.skintclub.odyssey.ui.component.rememberLargeTopBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
+import com.skintclub.odyssey.ui.video.PartyVideo
+import com.skintclub.odyssey.ui.video.PartyVideoActivity
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 import kotlinx.coroutines.delay
@@ -357,11 +361,22 @@ private fun Header(service: MusicService, state: PartyState, room: PartyRoom) {
 private fun NowPlaying(service: MusicService, state: PartyState, room: PartyRoom) {
     val error by service.partyFollower.error.collectAsState()
     val paused by service.partyFollower.paused.collectAsState()
+    val watching by service.partyVideo.collectAsState()
+    val context = LocalContext.current
     val track = room.currentTrack
     PreferenceGroup(title = "Now playing") {
         if (track == null) {
             Tile { Text("Nothing playing yet") }
             return@PreferenceGroup
+        }
+        if (watching && error == null) {
+            PartyVideo(
+                player = service.controls,
+                title = track.title,
+                isFullscreen = false,
+                onFullscreenChange = { context.startActivity(Intent(context, PartyVideoActivity::class.java)) },
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(ThumbnailCornerRadius)).aspectRatio(16f / 9f),
+            )
         }
         TrackRow(track, track.album, coverSize = 72.dp)
         error?.let {
@@ -415,9 +430,16 @@ private fun UpNext(service: MusicService, state: PartyState, room: PartyRoom, vi
         if (query.isBlank() || linked != null) {
             emptyList()
         } else {
-            searchIndex.search(query).episodes
-                .filterNot { isSecretEpisodeId(it.episode["id"] as? String) }
-                .take(MAX_RESULTS)
+            searchIndex.search(query).episodes.take(MAX_RESULTS)
+        }
+    }
+    val allVideos by viewModel.allVideos.collectAsState()
+    val videos = remember(query, allVideos) {
+        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty() || linked != null) {
+            emptyList()
+        } else {
+            allVideos.filter { video -> words.all { it in video.name.lowercase() } }.take(MAX_RESULTS)
         }
     }
     val addLabel = if (state.isHost) "Add" else "Suggest"
@@ -432,7 +454,7 @@ private fun UpNext(service: MusicService, state: PartyState, room: PartyRoom, vi
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search episodes or paste a Club link") },
+                placeholder = { Text("Search or paste a Club link") },
                 singleLine = true,
                 trailingIcon = if (query.isEmpty()) {
                     null
@@ -452,7 +474,7 @@ private fun UpNext(service: MusicService, state: PartyState, room: PartyRoom, vi
             }
         }
         if (query.isNotBlank() && linked == null) {
-            if (results.isEmpty()) Tile { Text("No episodes match.") }
+            if (results.isEmpty() && videos.isEmpty()) Tile { Text("No episodes or videos match.") }
             for (result in results) {
                 val episode = remember(result) { odysseyEpisodeToMediaMetadata(context, result.episode) }
                 TrackRow(
@@ -460,6 +482,14 @@ private fun UpNext(service: MusicService, state: PartyState, room: PartyRoom, vi
                     result.albumName ?: episode.artists.joinToString { it.name },
                 ) {
                     TextButton(onClick = { service.addToParty(episode.id) }) { Text(addLabel) }
+                }
+            }
+            for (video in videos) {
+                TrackRow(
+                    PartyTrack(id = video.id, title = video.name, thumbnail = videoThumbnailUrl(video).orEmpty()),
+                    listOfNotNull("Video", formatVideoLength(video.mediaLength)).joinToString(" · "),
+                ) {
+                    TextButton(onClick = { service.addToParty(video.id) }) { Text(addLabel) }
                 }
             }
             return@PreferenceGroup

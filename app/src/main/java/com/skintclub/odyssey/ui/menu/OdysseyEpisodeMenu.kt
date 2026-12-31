@@ -95,8 +95,7 @@ fun OdysseyEpisodeMenu(
             onDismiss()
             playerConnection.addToQueue(mediaItem)
         }
-        // A secret episode isn't one the others could play.
-        if (partyState.room != null && !isSecretEpisodeId(mediaMetadata.id)) {
+        if (partyState.room != null) {
             GridMenuItem(
                 icon = R.drawable.ml_groups,
                 title = if (partyState.isHost) R.string.add_to_party else R.string.suggest_to_party,

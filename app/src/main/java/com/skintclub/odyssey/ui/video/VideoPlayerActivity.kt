@@ -1,12 +1,15 @@
 package com.skintclub.odyssey.ui.video
 
 import android.app.PictureInPictureParams
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.util.Rational
 import android.view.WindowManager
 import android.widget.Toast
@@ -87,6 +90,7 @@ import coil.compose.AsyncImage
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.playback.MusicService
 import com.skintclub.odyssey.club.ClubContent
 import com.skintclub.odyssey.club.formatVideoLength
 import com.skintclub.odyssey.ui.menu.PlaylistPickerDialog
@@ -106,6 +110,19 @@ class VideoPlayerActivity : ComponentActivity() {
     private val viewModel: VideoPlayerViewModel by viewModels()
 
     private var isInPip by mutableStateOf(false)
+
+    /** The audio player's service, if it's running, for the listening party it may be in. */
+    private var service by mutableStateOf<MusicService?>(null)
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            service = (binder as? MusicService.MusicBinder)?.service
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,6 +158,7 @@ class VideoPlayerActivity : ComponentActivity() {
             InnerTuneTheme(darkTheme = true, pureBlack = true) {
                 VideoPlayerScreen(
                     viewModel = viewModel,
+                    service = service,
                     isInPip = isInPip,
                     onFullscreenChange = ::setFullscreen,
                     onClose = ::finish,
@@ -217,8 +235,15 @@ class VideoPlayerActivity : ComponentActivity() {
         isInPip = isInPictureInPictureMode
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Without starting it: if it isn't running, there's no party.
+        bindService(Intent(this, MusicService::class.java), serviceConnection, 0)
+    }
+
     override fun onStop() {
         super.onStop()
+        unbindService(serviceConnection)
         // Keeps playing in PiP; anything else leaving the screen pauses it.
         if (!(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)) {
             viewModel.player.pause()
@@ -258,6 +283,7 @@ class VideoPlayerActivity : ComponentActivity() {
 @Composable
 private fun VideoPlayerScreen(
     viewModel: VideoPlayerViewModel,
+    service: MusicService?,
     isInPip: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
     onClose: () -> Unit,
@@ -342,6 +368,7 @@ private fun VideoPlayerScreen(
                             VideoActions(
                                 viewModel = viewModel,
                                 video = video,
+                                service = service,
                                 onAddToPlaylist = { addingToPlaylist = video },
                             )
                         }
@@ -536,10 +563,10 @@ private fun VideoInfo(shelfTitle: String, current: VideoItem?, videos: List<Vide
     }
 }
 
-/** "Add to playlist", like and download for [video]. */
+/** "Add to playlist", like and download for [video], and during a listening party, adding it to that. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoActions(viewModel: VideoPlayerViewModel, video: VideoItem, onAddToPlaylist: () -> Unit) {
+private fun VideoActions(viewModel: VideoPlayerViewModel, video: VideoItem, service: MusicService?, onAddToPlaylist: () -> Unit) {
     val likes by viewModel.likes.collectAsState()
     val downloads by viewModel.downloads.collectAsState()
     val isLiked = likes[video.id] ?: video.isLiked
@@ -605,6 +632,17 @@ private fun VideoActions(viewModel: VideoPlayerViewModel, video: VideoItem, onAd
             }
             else -> FilledTonalIconButton(onClick = { viewModel.download(video) }) {
                 Icon(painterResource(R.drawable.download), stringResource(R.string.download), Modifier.size(20.dp))
+            }
+        }
+        service?.let {
+            val party by it.party.state.collectAsState()
+            if (party.room == null) return@let
+            FilledTonalIconButton(onClick = { it.addToParty(video.id) }) {
+                Icon(
+                    painterResource(R.drawable.ml_groups),
+                    stringResource(if (party.isHost) R.string.add_to_party else R.string.suggest_to_party),
+                    Modifier.size(20.dp),
+                )
             }
         }
     }

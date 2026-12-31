@@ -388,6 +388,9 @@ val AudiobooksSortReversedKey = booleanPreferencesKey("audiobooksSortReversed")
 val PodcastsSortReversedKey = booleanPreferencesKey("podcastsSortReversed")
 val PartyNameKey = stringPreferencesKey("partyName")
 val PartyServerKey = stringPreferencesKey("partyServer")
+
+/** Whether what was heard in a party goes in the listen history, and has its progress kept. */
+val PartyHistoryKey = booleanPreferencesKey("partyHistory")
 val AudiotriviaClipSecondsKey = intPreferencesKey("audiotriviaClipSeconds")
 val AudiotriviaRequirePartKey = booleanPreferencesKey("audiotriviaRequirePart")
 val AudiotriviaAutocompleteKey = booleanPreferencesKey("audiotriviaAutocomplete")

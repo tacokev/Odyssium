@@ -99,6 +99,14 @@
             android:resizeableActivity="true"
             android:theme="@style/Theme.InnerTune.Video" />
 
+        <!-- A listening party's video, fullscreen (see PartyVideo.kt). -->
+        <activity
+            android:name=".ui.video.PartyVideoActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.InnerTune.Video" />
+
         <!-- Where the browser returns after signing in to Discord (see DiscordAuth). -->
         <activity
             android:name=".discord.DiscordAuthCallbackActivity"
