@@ -111,8 +111,6 @@ fun OdysseyEpisodeExtraDetails(
                 loading = false
             }
             if (details == null) load()
-            // Failed because the login was lost, and "Attempt auto login" has since logged back in.
-            ClubClient.loginRestored.collect { if (details == null) load() }
         }
     }
 

@@ -7,6 +7,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
+import com.skintclub.odyssey.constants.AutoLoginKey
 import com.skintclub.odyssey.constants.ClubAccessTokenKey
 import com.skintclub.odyssey.constants.ClubContentGroupingsCacheKey
 import com.skintclub.odyssey.constants.ClubContentGroupingsViewerKey
@@ -23,7 +24,11 @@ import com.skintclub.odyssey.playback.ODYSSEY_MEDIA_HOST
 import com.skintclub.odyssey.viewmodels.albumNumberOf
 import com.skintclub.odyssey.utils.dataStore
 import com.skintclub.odyssey.utils.get
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -358,22 +363,20 @@ class ClubClient(private val context: Context) {
         @Volatile
         private var parsedGroupingsCache: Pair<String, List<ClubGrouping>>? = null
 
-        private val _loginLost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        private val _loginLost = MutableSharedFlow<SilentLoginResult>(extraBufferCapacity = 1)
 
-        /** Fires whenever any request finds the club no longer accepts the stored login (its
-         * refresh token was turned down), from any ClubClient. Not when there's simply no
-         * login. */
-        val loginLost: SharedFlow<Unit> = _loginLost.asSharedFlow()
+        /** Fires when the club no longer accepts the stored login (its refresh token was turned
+         * down) and logging back in silently didn't work or wasn't on, from any ClubClient. Says
+         * how the silent login went. Not when there's simply no login. */
+        val loginLost: SharedFlow<SilentLoginResult> = _loginLost.asSharedFlow()
 
-        private val _loginRestored = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        /** Outlives any one request, so a renewal others are waiting on (or whose new refresh
+         * token has yet to be saved) isn't cut short by its page being left. */
+        private val renewalScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val renewalMutex = Mutex()
 
-        /** Fires when "Attempt auto login" has logged back in, so a screen whose request ran
-         * into the lost login can load again. */
-        val loginRestored: SharedFlow<Unit> = _loginRestored.asSharedFlow()
-
-        fun notifyLoginRestored() {
-            _loginRestored.tryEmit(Unit)
-        }
+        /** The renewal under way, shared by every request that needs one. */
+        private var renewal: Deferred<String?>? = null
 
         /** Set when a background login attempt already reached the email and password form,
          * so the login screen shows its page straight away instead of hiding it first. Read
@@ -512,10 +515,9 @@ class ClubClient(private val context: Context) {
     }
 
     /** Exchanges the stored refresh token for a new access token (and possibly a rotated
-     * refresh token). Used by [authorizedCall] to transparently recover from an expired
-     * access token instead of forcing a full re-login on every request that outlives it.
-     * False when the club turns the refresh token down; a connection failure throws instead,
-     * since it says nothing about whether the login still works. */
+     * refresh token). False when the club turns the refresh token down; a connection failure or
+     * the club having trouble throws instead, since it says nothing about whether the login
+     * still works. */
     private suspend fun refreshAccessToken(): Boolean = withContext(Dispatchers.IO) {
         val refreshToken = getRefreshToken() ?: return@withContext false
         val formBody = FormBody.Builder()
@@ -526,37 +528,76 @@ class ClubClient(private val context: Context) {
             .build()
         val request = Request.Builder().url(apiBase + "oauth2/token").post(formBody).build()
         client.newCall(request).await().use {
-            if (!it.isSuccessful) return@withContext false
+            if (it.code in 400..403) return@withContext false
+            if (!it.isSuccessful) throw ClubHttpException(it.code, "Refreshing the login failed: HTTP ${it.code}")
             val body = it.body?.string()
             val map: Map<String, Any> = gson.fromJson(body, object : TypeToken<Map<String, Any>>() {}.type)
             val newAccessToken = map["access_token"] as? String ?: return@withContext false
-            setAccessToken(newAccessToken)
-            (map["refresh_token"] as? String)?.let { setRefreshToken(it) }
+            val newRefreshToken = map["refresh_token"] as? String
+            context.dataStore.edit { prefs ->
+                // Not if the user logged out (or in again) meanwhile.
+                if (prefs[ClubRefreshTokenKey] != refreshToken) return@edit
+                prefs[ClubAccessTokenKey] = newAccessToken
+                if (newRefreshToken != null) prefs[ClubRefreshTokenKey] = newRefreshToken
+            }
             true
         }
     }
 
-    /** Runs an authenticated request built from the current access token. On a 401, refreshes
-     * the access token once and retries before giving up, so a merely-expired token doesn't
-     * force the caller to treat the whole session as invalid. The caller owns the returned
-     * [Response] and must close it.
+    /** A working access token to use instead of [rejected], or null if the login is lost. Only
+     * one renewal runs at a time: requests that fail together share it, and one that failed
+     * with a token that's been replaced since just gets the new one. [refresh] is false when
+     * [rejected] itself came from refreshing. */
+    private suspend fun renewAccessToken(rejected: String, refresh: Boolean): String? {
+        val running = renewalMutex.withLock {
+            val current = getAccessToken() ?: return null
+            if (current != rejected) return current
+            renewal?.takeIf { it.isActive }
+                ?: renewalScope.async { renewLogin(refresh) }.also { renewal = it }
+        }
+        return running.await()
+    }
+
+    /** Refreshes the login or, if the club won't, logs back in silently when "Attempt auto
+     * login" is on and the app is open. Tells [loginLost] when neither works. */
+    private suspend fun renewLogin(refresh: Boolean): String? {
+        if (refresh && refreshAccessToken()) return getAccessToken()
+        if (!isLoggedIn()) return null
+        val appOpen = _loginLost.subscriptionCount.value > 0
+        val result = if (appOpen && context.dataStore.data.first()[AutoLoginKey] == true) {
+            tryLoginSilently(context)
+        } else {
+            SilentLoginResult.Failed
+        }
+        if (result == SilentLoginResult.LoggedIn) return getAccessToken()
+        _loginLost.tryEmit(result)
+        return null
+    }
+
+    /** Runs an authenticated request built from the current access token. On a 401 the login is
+     * renewed (see [renewAccessToken]) and the request sent again, so neither an expired token
+     * nor a login that can be restored silently fails it. The club did nothing with a request it
+     * answered with a 401, so sending it again can't, say, post twice. The caller owns the
+     * returned [Response] and must close it.
      *
-     * Throws [ClubAuthException] when the login itself no longer works (no token, or still a
-     * 401 after the refresh token was turned down), and [ClubHttpException] for any other error
-     * status; any other failure, like no connection, is a plain [IOException]. */
+     * Throws [ClubAuthException] when the login itself no longer works, and [ClubHttpException]
+     * for any other error status; any other failure, like no connection, is a plain
+     * [IOException]. */
     private suspend fun authorizedCall(label: String, build: (accessToken: String) -> Request): Response =
         withContext(Dispatchers.IO) {
-            val token = getAccessToken() ?: throw ClubAuthException("$label failed: not logged in")
+            var token = getAccessToken() ?: throw ClubAuthException("$label failed: not logged in")
             var response = client.newCall(build(token)).await()
+            // First by refreshing. If the club turns even the new token down, by logging in again.
+            for (refresh in listOf(true, false)) {
+                if (response.code != 401) break
+                response.close()
+                token = renewAccessToken(token, refresh) ?: throw ClubAuthException("$label failed: login lost")
+                response = client.newCall(build(token)).await()
+            }
             if (response.code == 401) {
                 response.close()
-                val refreshedToken = (if (refreshAccessToken()) getAccessToken() else null)
-                    ?: throw loginLost("$label failed: refresh token rejected")
-                response = client.newCall(build(refreshedToken)).await()
-                if (response.code == 401) {
-                    response.close()
-                    throw loginLost("$label failed: HTTP 401 after refreshing")
-                }
+                _loginLost.tryEmit(SilentLoginResult.Failed)
+                throw ClubAuthException("$label failed: HTTP 401 after logging in again")
             }
             if (!response.isSuccessful) {
                 val code = response.code
@@ -565,13 +606,6 @@ class ClubClient(private val context: Context) {
             }
             response
         }
-
-    /** The exception for a login the club no longer takes, after telling [loginLost] - so
-     * it's handled (see OdysseyViewModel) whichever screen's request ran into it. */
-    private fun loginLost(message: String): ClubAuthException {
-        _loginLost.tryEmit(Unit)
-        return ClubAuthException(message)
-    }
 
     suspend fun fetchProfiles(): List<ClubProfile> = withContext(Dispatchers.IO) {
         val response = authorizedCall("fetchProfiles") { token ->
@@ -600,24 +634,21 @@ class ClubClient(private val context: Context) {
     /** Verifies a profile's PIN against the server. Returns false (rather than throwing) when
      * the server reports the PIN is wrong, so the caller can show an inline error and let the
      * user retry instead of being bounced back through the full login flow. */
-    suspend fun verifyPin(viewerId: String, pin: String): Boolean = withContext(Dispatchers.IO) {
-        val token = getAccessToken() ?: throw IOException("verifyPin failed: not logged in")
-        val request = Request.Builder()
-            .url(apiBase + "apexrest/v1/viewer/verifyPIN")
-            .header("Authorization", "Bearer $token")
-            .header("x-experience-name", experienceName)
-            .header("x-viewer-id", viewerId)
-            .header("x-pin", pin)
-            .build()
-        val response = client.newCall(request).execute()
-        response.use {
-            when {
-                it.isSuccessful -> true
-                it.code == 403 -> false
-                else -> throw IOException("verifyPin failed: HTTP ${it.code}")
-            }
+    suspend fun verifyPin(viewerId: String, pin: String): Boolean =
+        try {
+            authorizedCall("verifyPin") { token ->
+                Request.Builder()
+                    .url(apiBase + "apexrest/v1/viewer/verifyPIN")
+                    .header("Authorization", "Bearer $token")
+                    .header("x-experience-name", experienceName)
+                    .header("x-viewer-id", viewerId)
+                    .header("x-pin", pin)
+                    .build()
+            }.close()
+            true
+        } catch (e: ClubHttpException) {
+            if (e.code == 403) false else throw e
         }
-    }
 
     /** Likes or unlikes [contentId]: with the club, or while logged out on this device, there
      * being no account to save it to (see [LoggedOutLikesKey]). Throws if it wasn't saved. */
