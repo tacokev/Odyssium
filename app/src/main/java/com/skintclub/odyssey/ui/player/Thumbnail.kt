@@ -250,7 +250,8 @@ fun Thumbnail(
                                     onLongPress = {
                                         val player = playerConnection.player
                                         // Only while it's actually playing - paused, holding does nothing.
-                                        if (player.isPlaying) {
+                                        // In a listening party, the party sets the speed.
+                                        if (player.isPlaying && !playerConnection.service.partyActive.value) {
                                             if (speedBeforeHold == null) speedBeforeHold = player.playbackParameters.speed
                                             player.playbackParameters = PlaybackParameters(HOLD_SPEED, player.playbackParameters.pitch)
                                         }

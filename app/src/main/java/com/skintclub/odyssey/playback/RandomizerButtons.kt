@@ -20,12 +20,15 @@ import timber.log.Timber
  * They move from the episode that's playing, which is added to the list if it isn't in it. An
  * episode that ends by itself is still followed by the next one in the queue.
  *
+ * During a listening party ([inParty]) they're the party's instead.
+ *
  * [play] plays a queue, paused or not, and returns the job that loads it.
  */
 class RandomizerButtons(
     private val player: Player,
     private val library: OdysseyAutoLibrary,
     private val scope: () -> CoroutineScope,
+    private val inParty: () -> Boolean,
     private val play: (Queue, Boolean) -> Job,
 ) {
     /** The setting. */
@@ -37,7 +40,7 @@ class RandomizerButtons(
     private var skipping: Job? = null
 
     /** Whether the buttons go through the randomizer's list now. */
-    val active: Boolean get() = enabled.value && player.mediaItemCount > 0
+    val active: Boolean get() = enabled.value && !inParty() && player.mediaItemCount > 0
 
     fun setEnabled(value: Boolean) {
         enabled.value = value
@@ -76,6 +79,8 @@ class RandomizerButtons(
         fun episodesIn(name: String) = albums.firstOrNull { it.name == name }?.episodes.orEmpty()
         fun idOf(pick: Pair<String, Int>?) = pick?.let { episodesIn(it.first).getOrNull(it.second)?.get("id") }
 
+        // One may have started while this was waiting.
+        if (inParty()) return
         val playing = player.currentMediaItem?.mediaId ?: return
         val history = Randomizer.history.value
         var inList = true
@@ -95,6 +100,7 @@ class RandomizerButtons(
             forward && inList && position < picks.lastIndex -> Randomizer.moveTo(position + 1)
             forward -> {
                 val pick = library.pickForRandomizer()
+                if (inParty()) return
                 if (pick == null) {
                     player.seekToNext()
                     return

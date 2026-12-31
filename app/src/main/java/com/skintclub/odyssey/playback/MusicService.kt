@@ -11,12 +11,15 @@ import android.net.NetworkCapabilities
 import android.os.Binder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.content.getSystemService
 import androidx.datastore.preferences.core.edit
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Player.EVENT_POSITION_DISCONTINUITY
 import androidx.media3.common.Player.EVENT_TIMELINE_CHANGED
@@ -80,8 +83,19 @@ import com.skintclub.odyssey.extensions.mediaItems
 import com.skintclub.odyssey.extensions.metadata
 import com.skintclub.odyssey.extensions.toMediaItem
 import com.skintclub.odyssey.models.PersistQueue
+import com.skintclub.odyssey.party.PartyClient
+import com.skintclub.odyssey.party.PartyFollower
+import com.skintclub.odyssey.party.PartyMessage
+import com.skintclub.odyssey.party.PartyPlayback
+import com.skintclub.odyssey.party.PartyPlayer
+import com.skintclub.odyssey.party.PartyTrack
+import com.skintclub.odyssey.party.PartySessionStore
+import com.skintclub.odyssey.party.PartyStatus
+import com.skintclub.odyssey.party.partyMediaItem
+import com.skintclub.odyssey.party.partyTrack
 import com.skintclub.odyssey.playback.queues.EmptyQueue
 import com.skintclub.odyssey.playback.queues.ListQueue
+import com.skintclub.odyssey.playback.queues.ODYSSEY_RADIO_URI_SCHEME
 import com.skintclub.odyssey.playback.queues.Queue
 import com.skintclub.odyssey.utils.CoilBitmapLoader
 import com.skintclub.odyssey.utils.dataStore
@@ -95,10 +109,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -111,9 +128,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 import timber.log.Timber
 import javax.inject.Inject
 import kotlin.math.min
@@ -193,6 +212,27 @@ class MusicService :
 
     private var isAudioEffectSessionOpened = false
 
+    // Listening parties are followed from here, since playback outlives the activity.
+    private val partyScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val partySessions by lazy { PartySessionStore(this) }
+    // A free server that's asleep takes about a minute to wake up and answer.
+    private val partySockets = OkHttpClient.Builder()
+        .connectTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
+    val party = PartyClient(partyScope, partySockets, SystemClock::elapsedRealtime) { partySessions.save(it) }
+    lateinit var partyFollower: PartyFollower
+        private set
+
+    /** [player] for anything a person presses: during a party, that goes to the party. */
+    lateinit var controls: PartyPlayer
+        private set
+
+    /** Whether a party has the player, rather than this person's own queue. */
+    private val _partyActive = MutableStateFlow(false)
+    val partyActive: StateFlow<Boolean> = _partyActive.asStateFlow()
+    private var ownPlayback: OwnPlayback? = null
+
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
 
     override fun onCreate() {
@@ -228,18 +268,31 @@ class MusicService :
                         .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
                         .build()
                     addListener(this@MusicService)
-                    sleepTimer = SleepTimer(scope, this)
+                    sleepTimer = SleepTimer(scope, this) {
+                        // A guest's only pauses this phone; the host's pauses the party, which
+                        // would otherwise wait at the end for someone who's asleep.
+                        controls.pause()
+                    }
                     addListener(sleepTimer)
                     adSkipper = AdSkipper(this, downloadCache, playerCache, createDataSourceFactory(), radioAdsStore)
                     addListener(adSkipper)
                     addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
                 }
         episodeProgressSync = EpisodeProgressSync(this, player, clubClient) { scope }
+        partyFollower = PartyFollower(player, party, partyScope, SystemClock::elapsedRealtime, partyPlayback)
+        controls = PartyPlayer(player, party, partyFollower, partyActive, partyScope)
+        party.notices.collect(partyScope, ::partyNotice)
+        // Signing in is what it takes to hear an episode that couldn't be played.
+        clubClient.isLoggedInFlow().distinctUntilChanged().collect(partyScope) { signedIn ->
+            if (signedIn && partyFollower.error.value != null) partyFollower.retry()
+        }
+        // The host may be anywhere in the app when someone asks.
+        party.state.map { it.joinRequests }.distinctUntilChanged().collect(partyScope, ::announceJoinRequests)
         mediaLibrarySessionCallback.apply {
             toggleLike = ::toggleLike
             toggleLibrary = ::toggleLibrary
         }
-        randomizerButtons = RandomizerButtons(player, OdysseyAutoLibrary(this, mediaLibrarySessionCallback.downloadUtil), { scope }, ::playQueue)
+        randomizerButtons = RandomizerButtons(controls, OdysseyAutoLibrary(this, mediaLibrarySessionCallback.downloadUtil), { scope }, { _partyActive.value }, ::playQueue)
         mediaSession =
             MediaLibrarySession
                 .Builder(
@@ -301,18 +354,22 @@ class MusicService :
             .distinctUntilChanged()
             .collect(scope) { randomizerButtons.setEnabled(it) }
 
-        dataStore.data
-            .map { it[SkipSilenceKey] ?: false }
+        // Never during a party: it would run ahead of everyone.
+        combine(dataStore.data.map { it[SkipSilenceKey] ?: false }, _partyActive) { skip, inParty -> skip && !inParty }
             .distinctUntilChanged()
             .collectLatest(scope) {
                 player.skipSilenceEnabled = it
             }
 
+        // Never during a party: each phone skipping by itself would put it out of step.
+        combine(dataStore.data.map { it[SkipAdsKey] ?: true }, _partyActive) { skip, inParty -> skip && !inParty }
+            .distinctUntilChanged()
+            .collect(scope) { adSkipper.enabled = it }
+
         dataStore.data
             .map { it[SkipAdsKey] ?: true }
             .distinctUntilChanged()
             .collectLatest(scope) { enabled ->
-                adSkipper.enabled = enabled
                 if (!enabled) return@collectLatest
                 try {
                     adSkipper.radioAds = radioAdsStore.radioAds()
@@ -511,17 +568,139 @@ class MusicService :
         }
     }
 
+    /** What was on the player before a party, to put back afterwards. */
+    private class OwnPlayback(
+        var items: List<MediaItem>,
+        val index: Int,
+        val position: Long,
+        val queue: Queue,
+        val title: String?,
+        val shuffle: Boolean,
+        val parameters: PlaybackParameters,
+    )
+
+    private val partyPlayback = object : PartyPlayback {
+        override suspend fun itemFor(track: PartyTrack): MediaItem {
+            val item = partyMediaItem(clubClient, track)
+            // A finished download is what plays, and Radio Mode's isn't timed like the club version.
+            if (item.localConfiguration?.uri?.scheme != ODYSSEY_RADIO_URI_SCHEME &&
+                isFullyCached(track.id, downloadCache) &&
+                playingSourceFile(track.id, downloadCache, playerCache)?.let(::isRadioFile) == true
+            ) {
+                throw IOException("You downloaded the radio version of this episode. Delete the download to hear it with the party.")
+            }
+            return item
+        }
+
+        override fun takeOver() {
+            if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+            ownPlayback = OwnPlayback(
+                items = player.mediaItems.toList(), // A copy: it is a view of the player.
+                index = player.currentMediaItemIndex,
+                position = player.currentPosition,
+                queue = currentQueue,
+                title = queueTitle,
+                shuffle = player.shuffleModeEnabled,
+                parameters = player.playbackParameters,
+            )
+            _partyActive.value = true
+            // Nothing of the old queue's may be added after the party's episode, and what
+            // follows it is up to the host, whatever the repeat mode.
+            currentQueue = EmptyQueue
+            queueTitle = null
+            player.shuffleModeEnabled = false
+            player.pauseAtEndOfMediaItems = true
+        }
+
+        override fun release(replaced: Boolean) {
+            player.pauseAtEndOfMediaItems = false
+            _partyActive.value = false
+            val own = ownPlayback ?: return
+            ownPlayback = null
+            player.playbackParameters = own.parameters
+            if (replaced) return
+            if (own.items.isEmpty()) {
+                player.stop()
+                player.clearMediaItems()
+                return
+            }
+            currentQueue = own.queue
+            queueTitle = own.title
+            // Straight over the party's episode: clearing that first, all in one go, crashes
+            // ExoPlayer's PlaybackStatsListener.
+            player.setMediaItems(own.items, own.index, own.position)
+            player.shuffleModeEnabled = own.shuffle
+            player.prepare()
+        }
+
+        override fun stopsAtEnd() = sleepTimer.pauseWhenSongEnd
+
+        override fun discard(id: String) {
+            partyScope.launch(Dispatchers.IO) { runCatching { playerCache.removeResource(id) }.onFailure { Timber.w(it) } }
+        }
+    }
+
     fun clearAutomix() {
         filesDir.resolve(PERSISTENT_QUEUE_FILE).delete()
         automixItems.value = emptyList()
     }
 
+    fun partyNotice(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private var announcedRequests = emptySet<String>()
+
+    private fun announceJoinRequests(requests: List<PartyMessage.JoinRequest>) {
+        requests.filter { it.userId !in announcedRequests }.forEach { partyNotice("${it.username} wants to join the party.") }
+        announcedRequests = requests.mapTo(mutableSetOf()) { it.userId }
+    }
+
+    /** Goes back to the party the app was closed during, if there was one. Only when the app is
+     * opened: this service can also be started by a car or a watch just looking around. */
+    fun resumeParty() {
+        if (party.state.value.status == PartyStatus.IDLE) partySessions.load()?.let(party::resume)
+    }
+
+    /** Adds the Club episode [id] to the party, or for a guest, suggests it to the host. */
+    fun addToParty(id: String) {
+        partyScope.launch {
+            val track = try {
+                partyTrack(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Couldn't look up $id for the party")
+                partyNotice("Couldn't find that episode.")
+                return@launch
+            }
+            val state = party.state.value
+            val room = state.room ?: return@launch
+            if (track.id == room.currentTrack?.id || room.queue.any { it.id == track.id }) {
+                partyNotice("That episode is already playing or queued.")
+                return@launch
+            }
+            party.add(track)
+            partyNotice(if (state.isHost) "Added “${track.title}” to the party." else "Sent “${track.title}” to the host.")
+        }
+    }
+
+    /** During a party, "Play next" and "Add to queue" are for this person's own queue, which
+     * comes back afterwards. */
+    private fun addToOwnQueue(items: List<MediaItem>, next: Boolean): Boolean {
+        val own = ownPlayback ?: return false
+        val at = if (next && own.items.isNotEmpty()) own.index + 1 else own.items.size
+        own.items = own.items.take(at) + items.map { it.followingRadioMode(this) } + own.items.drop(at)
+        Toast.makeText(this, "Added to your own queue, for after the party", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
     fun playNext(items: List<MediaItem>) {
+        if (addToOwnQueue(items, next = true)) return
         player.addMediaItems(if (player.mediaItemCount == 0) 0 else player.currentMediaItemIndex + 1, items.map { it.followingRadioMode(this) })
         player.prepare()
     }
 
     fun addToQueue(items: List<MediaItem>) {
+        if (addToOwnQueue(items, next = false)) return
         player.addMediaItems(items.map { it.followingRadioMode(this) })
         player.prepare()
     }
@@ -810,6 +989,10 @@ class MusicService :
         refetchJob?.cancel()
         ClubClient.invalidateSignedUrls()
         AIOClient.invalidateSignedUrls()
+        if (_partyActive.value) {
+            partyFollower.retry()
+            return
+        }
 
         // Stopping clears these, as it's also how the player is closed.
         val queue = currentQueue
@@ -846,6 +1029,11 @@ class MusicService :
     override fun onPlayerError(error: PlaybackException) {
         logPlaybackError(error)
         if (retryStream(error)) return
+        if (_partyActive.value) {
+            // What plays next is up to the host.
+            partyFollower.playbackFailed()
+            return
+        }
         if (dataStore.get(AutoSkipNextOnErrorKey, false) && player.hasNextMediaItem()) {
             player.seekToNext()
             player.prepare()
@@ -927,6 +1115,8 @@ class MusicService :
     }
 
     private fun saveQueueToDisk() {
+        // The party's episode isn't this person's queue, which was saved when the party began.
+        if (_partyActive.value) return
         if (player.playbackState == STATE_IDLE) {
             filesDir.resolve(PERSISTENT_AUTOMIX_FILE).delete()
             filesDir.resolve(PERSISTENT_QUEUE_FILE).delete()
@@ -972,10 +1162,13 @@ class MusicService :
         }
         discordHandler.removeCallbacks(discordIdle)
         DiscordRpc.disconnect()
+        party.leave()
+        partyScope.cancel()
         mediaSession.release()
         player.removeListener(this)
         player.removeListener(sleepTimer)
         adSkipper.release()
+        player.removeListener(partyFollower)
         player.release()
         super.onDestroy()
     }

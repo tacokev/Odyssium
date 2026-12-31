@@ -331,7 +331,8 @@ fun AudiotriviaScreen(
     // Leaving the game phases restarts this effect, which cancels the running loop.
     LaunchedEffect(session, pool.isNotEmpty(), phase.inGame) {
         if (!phase.inGame || pool.isEmpty()) return@LaunchedEffect
-        playerConnection?.player?.pause()
+        // Only this phone, not everyone in a listening party.
+        playerConnection?.service?.player?.pause()
         rounds.clear(); score = 0; streak = 0; bestStreak = 0; round = 0
         sessionStartedAt = System.currentTimeMillis()
         sessionClipSeconds = clipSeconds.coerceIn(MIN_CLIP_SECONDS, MAX_CLIP_SECONDS)

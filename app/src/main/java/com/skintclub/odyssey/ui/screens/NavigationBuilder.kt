@@ -230,6 +230,9 @@ fun NavGraphBuilder.navigationBuilder(
             startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L,
         )
     }
+    screen(PARTY_ROUTE) {
+        PartyScreen(navController, odysseyViewModel)
+    }
     screen("history") {
         HistoryScreen(navController, odysseyViewModel)
     }

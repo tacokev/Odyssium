@@ -57,6 +57,7 @@ import com.skintclub.odyssey.transcripts.Transcripts
 import com.skintclub.odyssey.ui.component.BigSeekBar
 import com.skintclub.odyssey.ui.component.BottomSheetState
 import com.skintclub.odyssey.ui.component.GridMenu
+import com.skintclub.odyssey.ui.screens.PARTY_ROUTE
 import com.skintclub.odyssey.ui.component.GridMenuItem
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
@@ -127,6 +128,7 @@ fun PlayerMenu(
         }
     }
 
+    val inParty by playerConnection.service.partyActive.collectAsState()
     var showPitchTempoDialog by remember {
         mutableStateOf(false)
     }
@@ -158,6 +160,16 @@ fun PlayerMenu(
                 bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
             ),
     ) {
+        if (inParty) {
+            GridMenuItem(
+                icon = R.drawable.ml_groups,
+                title = R.string.listening_party,
+            ) {
+                onDismiss()
+                playerBottomSheetState.collapseSoft()
+                navController.navigate(PARTY_ROUTE) { launchSingleTop = true }
+            }
+        }
         when (download?.state) {
             Download.STATE_COMPLETED -> {
                 GridMenuItem(
@@ -283,7 +295,7 @@ fun PlayerMenu(
                     android.content.Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
                         putExtra(
                             AudioEffect.EXTRA_AUDIO_SESSION,
-                            playerConnection.player.audioSessionId,
+                            playerConnection.service.player.audioSessionId,
                         )
                         putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
                         putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
@@ -312,8 +324,11 @@ fun TempoPitchDialog(onDismiss: () -> Unit) {
     var transposeValue by remember {
         mutableStateOf(round(12 * log2(playerConnection.player.playbackParameters.pitch)).toInt())
     }
+    // A listening party sets the speed, to keep everyone together.
+    val inParty by playerConnection.service.partyActive.collectAsState()
     val updatePlaybackParameters = {
-        playerConnection.player.playbackParameters = PlaybackParameters(tempo, 2f.pow(transposeValue.toFloat() / 12))
+        val speed = if (inParty) playerConnection.player.playbackParameters.speed else tempo
+        playerConnection.player.playbackParameters = PlaybackParameters(speed, 2f.pow(transposeValue.toFloat() / 12))
     }
 
     AlertDialog(
@@ -342,17 +357,19 @@ fun TempoPitchDialog(onDismiss: () -> Unit) {
         },
         text = {
             Column {
-                ValueAdjuster(
-                    icon = R.drawable.speed,
-                    currentValue = tempo,
-                    values = (0..35).map { round((0.25f + it * 0.05f) * 100) / 100 },
-                    onValueUpdate = {
-                        tempo = it
-                        updatePlaybackParameters()
-                    },
-                    valueText = { "x$it" },
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
+                if (!inParty) {
+                    ValueAdjuster(
+                        icon = R.drawable.speed,
+                        currentValue = tempo,
+                        values = (0..35).map { round((0.25f + it * 0.05f) * 100) / 100 },
+                        onValueUpdate = {
+                            tempo = it
+                            updatePlaybackParameters()
+                        },
+                        valueText = { "x$it" },
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
                 ValueAdjuster(
                     icon = R.drawable.discover_tune,
                     currentValue = transposeValue,

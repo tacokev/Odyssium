@@ -260,6 +260,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 if (service is MusicBinder) {
                     playerConnection = PlayerConnection(this@MainActivity, service, database, lifecycleScope)
+                    service.service.resumeParty()
                 }
             }
 
@@ -609,6 +610,9 @@ class MainActivity : ComponentActivity() {
                                         playerBottomSheetState.isDismissed
                                     ) {
                                         playerBottomSheetState.collapseSoft()
+                                    } else if (mediaItem == null && !playerBottomSheetState.isDismissed) {
+                                        // Nothing's left, as after a party joined with nothing queued.
+                                        playerBottomSheetState.dismiss()
                                     }
                                 }
                             }
@@ -646,6 +650,28 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                         )
+                    }
+                    playerConnection?.let { connection ->
+                        val leaveParty by connection.leavingParty.collectAsState()
+                        leaveParty?.let { leave ->
+                            val stay = { connection.leavingParty.value = null }
+                            AlertDialog(
+                                onDismissRequest = stay,
+                                title = { Text("Leave the party?") },
+                                text = { Text("This takes you out of the listening party. Everyone else can carry on.") },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            stay()
+                                            leave()
+                                        },
+                                    ) {
+                                        Text("Leave")
+                                    }
+                                },
+                                dismissButton = { TextButton(onClick = stay) { Text("Stay") } },
+                            )
+                        }
                     }
                     val searchIndex by odysseyViewModel.searchIndex.collectAsState()
                     val searchResults = remember(searchIndex, query.text) { searchIndex.search(query.text) }

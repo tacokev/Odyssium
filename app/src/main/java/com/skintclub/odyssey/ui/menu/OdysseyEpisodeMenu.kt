@@ -50,6 +50,7 @@ fun OdysseyEpisodeMenu(
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current ?: return
     val download by LocalDownloadUtil.current.getDownload(mediaMetadata.id).collectAsState(initial = null)
+    val partyState by playerConnection.service.party.state.collectAsState()
     var showPlaylistPicker by remember { mutableStateOf(false) }
 
     if (showPlaylistPicker) {
@@ -93,6 +94,16 @@ fun OdysseyEpisodeMenu(
         ) {
             onDismiss()
             playerConnection.addToQueue(mediaItem)
+        }
+        // A secret episode isn't one the others could play.
+        if (partyState.room != null && !isSecretEpisodeId(mediaMetadata.id)) {
+            GridMenuItem(
+                icon = R.drawable.ml_groups,
+                title = if (partyState.isHost) R.string.add_to_party else R.string.suggest_to_party,
+            ) {
+                onDismiss()
+                playerConnection.service.addToParty(mediaMetadata.id)
+            }
         }
         when (download?.state) {
             Download.STATE_COMPLETED -> {

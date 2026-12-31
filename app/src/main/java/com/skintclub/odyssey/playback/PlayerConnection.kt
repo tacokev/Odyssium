@@ -41,7 +41,8 @@ class PlayerConnection(
     scope: CoroutineScope,
 ) : Player.Listener {
     val service = binder.service
-    val player = service.player
+    /** In a listening party, its controls ask the party. See [PartyPlayer]. */
+    val player: Player = service.controls
 
     val playbackState = MutableStateFlow(player.playbackState)
     private val playWhenReady = MutableStateFlow(player.playWhenReady)
@@ -92,6 +93,12 @@ class PlayerConnection(
     val canSkipPrevious = MutableStateFlow(true)
     val canSkipNext = MutableStateFlow(true)
 
+    /** False for a guest in a listening party, where the host does that. */
+    val canSeek = MutableStateFlow(true)
+
+    /** Set while asking whether to leave the listening party, to what happens if so. */
+    val leavingParty = MutableStateFlow<(() -> Unit)?>(null)
+
     val error = MutableStateFlow<PlaybackException?>(null)
 
     init {
@@ -110,10 +117,29 @@ class PlayerConnection(
         scope.launch {
             service.randomizerButtons.enabled.collect { updateCanSkipPreviousAndNext() }
         }
+        // The app may be opened during a party.
+        updateCanSkipPreviousAndNext()
     }
 
     fun playQueue(queue: Queue) {
-        service.playQueue(queue)
+        if (service.partyActive.value) {
+            leavingParty.value = {
+                service.partyFollower.leave(replaced = true)
+                service.playQueue(queue)
+            }
+        } else {
+            service.playQueue(queue)
+        }
+    }
+
+    /** Clears the player away, or in a listening party, asks before leaving it. */
+    fun dismiss() {
+        if (service.partyActive.value) {
+            leavingParty.value = { service.partyFollower.leave(replaced = false) }
+        } else {
+            player.stop()
+            player.clearMediaItems()
+        }
     }
 
     fun playNext(item: MediaItem) = playNext(listOf(item))
@@ -135,6 +161,7 @@ class PlayerConnection(
     fun seekToNext() {
         if (service.randomizerButtons.active) return service.randomizerButtons.next(playWhenReady = true)
         player.seekToNext()
+        if (service.partyActive.value) return
         player.prepare()
         player.playWhenReady = true
     }
@@ -144,6 +171,7 @@ class PlayerConnection(
             return service.randomizerButtons.previous(restarts = true, playWhenReady = true)
         }
         player.seekToPrevious()
+        if (service.partyActive.value) return
         player.prepare()
         player.playWhenReady = true
     }
@@ -217,7 +245,16 @@ class PlayerConnection(
         error.value = playbackError
     }
 
+    override fun onAvailableCommandsChanged(availableCommands: Player.Commands) = updateCanSkipPreviousAndNext()
+
     private fun updateCanSkipPreviousAndNext() {
+        if (service.partyActive.value) {
+            canSeek.value = player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+            canSkipPrevious.value = player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS)
+            canSkipNext.value = player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT)
+            return
+        }
+        canSeek.value = true
         if (!player.currentTimeline.isEmpty) {
             val window = player.currentTimeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
             canSkipPrevious.value = player.isCommandAvailable(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) ||

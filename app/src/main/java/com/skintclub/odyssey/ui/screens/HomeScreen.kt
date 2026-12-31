@@ -203,6 +203,12 @@ fun HomeScreen(
             )
         }
         TopBarIconButton(
+            onClick = { navController.navigate(PARTY_ROUTE) },
+            floating = floating,
+            icon = R.drawable.ml_groups,
+            contentDescription = stringResource(R.string.listening_party),
+        )
+        TopBarIconButton(
             onClick = { navController.navigate("history") },
             floating = floating,
             icon = R.drawable.history,
