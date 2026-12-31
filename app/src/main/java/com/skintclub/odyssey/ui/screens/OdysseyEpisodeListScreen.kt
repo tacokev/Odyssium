@@ -2,6 +2,8 @@ package com.skintclub.odyssey.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import com.skintclub.odyssey.club.ClubContent
+import com.skintclub.odyssey.club.videoEpisodeMap
 import com.skintclub.odyssey.ui.component.shimmer.ListPlaceholder
 import com.skintclub.odyssey.ui.utils.coverThumbCacheKey
 import androidx.compose.animation.animateContentSize
@@ -49,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -70,6 +73,9 @@ import com.skintclub.odyssey.LocalPlayerConnection
 import com.skintclub.odyssey.R
 import com.skintclub.odyssey.club.ClubClient
 import com.skintclub.odyssey.club.ClubGrouping
+import com.skintclub.odyssey.club.videoEpisodeSubtitle
+import com.skintclub.odyssey.club.isVideoEpisode
+import com.skintclub.odyssey.club.isVideoContent
 import com.skintclub.odyssey.club.SECRET_EPISODES_TITLE
 import com.skintclub.odyssey.constants.LibraryAlbumsKey
 import com.skintclub.odyssey.constants.LibraryGroupingsKey
@@ -88,6 +94,7 @@ import com.skintclub.odyssey.ui.theme.capsuleColor
 import com.skintclub.odyssey.ui.utils.appBarScrollBehavior
 import com.skintclub.odyssey.ui.utils.backToMain
 import com.skintclub.odyssey.ui.utils.collapsingTopAppBarColors
+import com.skintclub.odyssey.ui.video.VideoPlayerActivity
 import com.skintclub.odyssey.utils.rememberPreference
 import com.skintclub.odyssey.viewmodels.OdysseyViewModel
 
@@ -102,6 +109,9 @@ import com.skintclub.odyssey.viewmodels.OdysseyViewModel
  * [grouping] is the real [ClubGrouping] behind this list (an Album or a Playlist) when there
  * is one - it drives the cover/description header and the top bar's menu/liked/downloaded
  * indicators. Liked and Downloaded aren't real groupings, so they pass null and get neither.
+ *
+ * [episodes] can have videos among them (a playlist's - see [isVideoEpisode]), if [grouping] has
+ * them too. They open in the video player, and the queue and downloads leave them out.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -111,6 +121,8 @@ fun OdysseyEpisodeListScreen(
     title: String,
     episodes: List<Map<String, Any>>,
     grouping: ClubGrouping? = null,
+    /** What the videos among [episodes] play from. */
+    videos: List<ClubContent> = grouping?.contentList.orEmpty(),
     /** Secret Episodes only: long-press (or the top bar's share button) selects episodes to
      * share as a share code - see [com.skintclub.odyssey.club.secretShareMessage]. */
     shareSecretEpisodes: Boolean = false,
@@ -125,6 +137,12 @@ fun OdysseyEpisodeListScreen(
     val scrollBehavior = appBarScrollBehavior()
     val albums by viewModel.albums.collectAsState()
     val showEpisodeNumber by rememberPreference(ShowEpisodeNumberKey, defaultValue = false)
+    val audioEpisodes = remember(episodes) { episodes.filterNot(::isVideoEpisode) }
+    fun playVideos(startId: String? = null) {
+        val playable = videos.filter(::isVideoContent).distinctBy { it.id }
+        val index = playable.indexOfFirst { it.id == startId }.coerceAtLeast(0)
+        if (playable.isNotEmpty()) context.startActivity(VideoPlayerActivity.intent(context, title, playable, index))
+    }
     var libraryAlbums by rememberPreference(LibraryAlbumsKey, defaultValue = emptySet<String>())
     var libraryGroupings by rememberPreference(LibraryGroupingsKey, defaultValue = emptySet<String>())
     val downloads by LocalDownloadUtil.current.downloads.collectAsState()
@@ -264,16 +282,20 @@ fun OdysseyEpisodeListScreen(
 
         item {
             val playAll = {
-                playerConnection.playQueue(OdysseyQueue(context = context, episodes = episodes, startIndex = 0))
+                if (audioEpisodes.isEmpty()) {
+                    playVideos()
+                } else {
+                    playerConnection.playQueue(OdysseyQueue(context = context, episodes = audioEpisodes, startIndex = 0))
+                }
             }
             val queueAll = {
-                playerConnection.addToQueue(items = episodes.map { odysseyEpisodeToMediaItem(context, it) })
+                playerConnection.addToQueue(items = audioEpisodes.map { odysseyEpisodeToMediaItem(context, it) })
             }
             // Same buttons as the episode page, with a small add-to-library toggle on albums,
             // series and collections.
             HeaderActionButtons(
                 actions = listOf(
-                    HeaderAction(R.drawable.ml_queue_add, stringResource(R.string.add_to_queue), queueAll, episodes.isNotEmpty()),
+                    HeaderAction(R.drawable.ml_queue_add, stringResource(R.string.add_to_queue), queueAll, audioEpisodes.isNotEmpty()),
                     HeaderAction(R.drawable.ml_play_arrow, stringResource(R.string.play), playAll, episodes.isNotEmpty()),
                 ),
                 modifier = Modifier.padding(12.dp),
@@ -306,13 +328,30 @@ fun OdysseyEpisodeListScreen(
                 odysseyEpisodeToMediaMetadata(context, episode, showEpisodeNumber)
             }
             val location = episodeLocations[episode["id"] as? String]
+            val isVideo = isVideoEpisode(episode)
 
             MediaMetadataListItem(
                 mediaMetadata = metadata,
                 isActive = mediaMetadata?.id == metadata.id,
                 isPlaying = isPlaying,
+                subtitle = if (isVideo) videoEpisodeSubtitle(episode) else null,
+                thumbnailOverlay = {
+                    if (isVideo) {
+                        Icon(
+                            painter = painterResource(R.drawable.play),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.Black.copy(alpha = 0.5f))
+                                .padding(4.dp)
+                                .size(16.dp),
+                        )
+                    }
+                },
                 trailingContent = {
-                    if (selecting) {
+                    if (selecting && !isVideo) {
                         val id = episode["id"] as? String
                         Checkbox(
                             checked = id != null && id in selectedIds,
@@ -358,6 +397,8 @@ fun OdysseyEpisodeListScreen(
                             modifier = Modifier.padding(end = 8.dp).size(20.dp),
                         )
                     }
+                    // The menu is the audio player's; a video's actions are in the video player.
+                    if (isVideo) return@MediaMetadataListItem
                     PlainIconButton(
                         onClick = {
                             menuState.show {
@@ -395,14 +436,16 @@ fun OdysseyEpisodeListScreen(
                                 val id = episode["id"] as? String
                                 if (selecting) {
                                     if (id != null) toggleSelected(id)
+                                } else if (isVideo) {
+                                    playVideos(id)
                                 } else if (mediaMetadata?.id == metadata.id) {
                                     playerConnection.player.togglePlayPause()
                                 } else {
                                     playerConnection.playQueue(
                                         OdysseyQueue(
                                             context = context,
-                                            episodes = episodes,
-                                            startIndex = index,
+                                            episodes = audioEpisodes,
+                                            startIndex = audioEpisodes.indexOf(episode),
                                         ),
                                     )
                                 }
@@ -528,7 +571,9 @@ fun OdysseyLikedScreen(
     val episodes = remember(albums, secretEpisodes) {
         (albums.flatMap { it.episodes } + secretEpisodes).filter { it["is_bookmarked"] == true }
     }
-    OdysseyEpisodeListScreen(navController, viewModel, "Liked", episodes)
+    val allVideos by viewModel.allVideos.collectAsState()
+    val videos = remember(allVideos) { allVideos.filter { it.isBookmarked } }
+    OdysseyEpisodeListScreen(navController, viewModel, "Liked", withVideos(episodes, videos), videos = videos)
 }
 
 /** Every episode with a completed local download. */
@@ -546,8 +591,18 @@ fun OdysseyDownloadedScreen(
             id != null && downloads[id]?.state == Download.STATE_COMPLETED
         }
     }
-    OdysseyEpisodeListScreen(navController, viewModel, "Downloaded", episodes)
+    val allVideos by viewModel.allVideos.collectAsState()
+    val videos = remember(allVideos, downloads) { allVideos.filter { downloads[it.id]?.state == Download.STATE_COMPLETED } }
+    OdysseyEpisodeListScreen(navController, viewModel, "Downloaded", withVideos(episodes, videos), videos = videos)
 }
+
+/** [episodes], then [videos] - each once, as a video, even if an album has it as an episode too. */
+@Composable
+private fun withVideos(episodes: List<Map<String, Any>>, videos: List<ClubContent>): List<Map<String, Any>> =
+    remember(episodes, videos) {
+        val ids = videos.mapTo(HashSet()) { it.id }
+        episodes.filterNot { it["id"] in ids } + videos.map(::videoEpisodeMap)
+    }
 
 /** A user's own playlist, sourced from the cached content groupings rather than
  * [OdysseyViewModel.albums] since a playlist isn't an album. Any secret episodes added to it on
@@ -564,7 +619,7 @@ fun OdysseyPlaylistScreen(
     val grouping = remember(groupings, playlistId) { groupings.firstOrNull { it.id == playlistId } }
     val secretState by viewModel.secretEpisodesState.collectAsState()
     val episodes = remember(groupings, secretState, playlistId) {
-        clubClient.playlistEpisodesFrom(groupings, playlistId) + viewModel.secretEpisodesInPlaylist(secretState, playlistId)
+        clubClient.playlistEpisodesFrom(groupings, playlistId, includeVideos = true) + viewModel.secretEpisodesInPlaylist(secretState, playlistId)
     }
     OdysseyEpisodeListScreen(navController, viewModel, grouping?.name ?: "Playlist", episodes, grouping)
 }

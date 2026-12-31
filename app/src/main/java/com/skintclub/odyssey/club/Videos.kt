@@ -21,6 +21,36 @@ const val ODYSSEY_VIDEO_SHELF_ROUTE = "odyssey_video_shelf/{shelfId}"
 
 private const val VIDEO_TYPE = "Video"
 
+fun isVideoContent(content: ClubContent): Boolean = content.type == VIDEO_TYPE
+
+/** Whether [episode] (see [ClubClient.playlistEpisodesFrom]) is really a video, which the audio
+ * player can't take. */
+fun isVideoEpisode(episode: Map<String, Any>): Boolean = episode["is_video"] == true
+
+/** What marks an episode map as the video [content] (see [isVideoEpisode]). */
+fun videoEpisodeExtras(content: ClubContent): Map<String, Any> = buildMap {
+    put("is_video", true)
+    put("media_length", content.mediaLength)
+    videoThumbnailUrl(content)?.let { put("image_large", it) }
+}
+
+/** The video [content] in the shape of an episode, for lists that aren't a grouping. */
+fun videoEpisodeMap(content: ClubContent): Map<String, Any> = buildMap {
+    put("id", content.id)
+    put("name", content.name.ifBlank { content.shortName.orEmpty() })
+    put("album_name", "")
+    put("download_url", content.downloadUrl.orEmpty())
+    put("image_small", content.thumbnailSmall.orEmpty())
+    put("image_medium", content.thumbnailMedium.orEmpty())
+    put("is_bookmarked", content.isBookmarked)
+    content.description?.let { put("description", it) }
+    putAll(videoEpisodeExtras(content))
+}
+
+/** "Video", and how long it is if that's known. */
+fun videoEpisodeSubtitle(episode: Map<String, Any>): String =
+    listOfNotNull("Video", formatVideoLength(episode["media_length"] as? Long ?: 0)).joinToString(" • ")
+
 /** One row of the Videos screen. [id] is stable across refreshes, for navigation. */
 data class VideoShelf(
     @SerializedName("id") val id: String,
