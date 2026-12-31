@@ -1,14 +1,17 @@
 package com.skintclub.odyssey.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,11 +21,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -42,7 +50,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -53,6 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.skintclub.odyssey.R
+import com.skintclub.odyssey.club.CLUB_WEB_HOST
+import com.skintclub.odyssey.ui.utils.canSetClubLinks
+import com.skintclub.odyssey.ui.utils.openClubLinksSettings
+import com.skintclub.odyssey.ui.utils.rememberClubLinksEnabled
 
 private val WelcomeNight = Color(0xFF070D1A)
 private val WelcomeNavy = Color(0xFF0C1A38)
@@ -120,47 +134,8 @@ fun OdysseyWelcomeScreen(
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 24.dp),
             ) {
-                Button(
-                    onClick = onLogin,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = WelcomeDeepBlue,
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-                    modifier = Modifier
-                        .widthIn(max = 420.dp)
-                        .fillMaxWidth()
-                        .height(56.dp),
-                ) {
-                    Text(
-                        text = "Log in",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                // The other way in, the same size as "Log in" but quieter: an outline over a faint
-                // wash of white, so it reads as a button on the night sky without competing.
-                OutlinedButton(
-                    onClick = onSkip,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.White.copy(alpha = 0.08f),
-                        contentColor = Color.White,
-                    ),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .padding(top = 12.dp)
-                        .widthIn(max = 420.dp)
-                        .fillMaxWidth()
-                        .height(56.dp),
-                ) {
-                    Text(
-                        text = "Listen for free",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                WelcomeButton("Log in", onLogin)
+                WelcomeSecondaryButton("Listen for free", onSkip)
                 Text(
                     text = "Log in with your Adventures in Odyssey Club membership, " +
                         "or listen to this week's radio episodes for free.",
@@ -174,6 +149,158 @@ fun OdysseyWelcomeScreen(
                 )
             }
         }
+    }
+}
+
+/** The welcome screen's second page, on first launch: how to have club links open in the app, which
+ * Android leaves to be turned on by hand (see [canSetClubLinks]). Goes straight to the system
+ * page for it, and says so once it's on. [onDone] leaves, whether or not it is. */
+@Composable
+fun OdysseyLinksIntroScreen(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val enabled = rememberClubLinksEnabled()
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val contentAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(600), label = "contentAlpha")
+    BackHandler(onBack = onDone)
+
+    OdysseyNightBackdrop {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .graphicsLayer { alpha = contentAlpha }
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 24.dp),
+            ) {
+                Icon(
+                    painter = painterResource(if (enabled) R.drawable.done else R.drawable.add_link),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .padding(20.dp)
+                        .size(40.dp),
+                )
+                Text(
+                    text = if (enabled) "Club links are on" else "Open Club links in ${stringResource(R.string.app_name)}",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 20.dp),
+                )
+                Text(
+                    text = if (enabled) {
+                        "Links to episodes and videos on the Adventures in Odyssey Club now open here."
+                    } else {
+                        "Links to episodes and videos on the Adventures in Odyssey Club can open here instead of " +
+                            "in your browser. Android needs you to allow it:"
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .widthIn(max = 420.dp)
+                        .padding(top = 12.dp),
+                )
+                if (!enabled) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .padding(top = 24.dp)
+                            .widthIn(max = 420.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(WelcomeNight.copy(alpha = 0.6f))
+                            .padding(16.dp),
+                    ) {
+                        LinksIntroStep(1, "Tap \"Open settings\" below")
+                        LinksIntroStep(2, "Turn on \"Open supported links\"")
+                        LinksIntroStep(3, "Tap \"Add link\", check $CLUB_WEB_HOST, then tap \"Add\"")
+                        LinksIntroStep(4, "Come back here")
+                    }
+                }
+            }
+            if (enabled) {
+                WelcomeButton("Continue", onDone)
+            } else {
+                WelcomeButton("Open settings") { openClubLinksSettings(context) }
+                WelcomeSecondaryButton("Not now", onDone)
+                Text(
+                    text = "You can also do this later in Settings > Integrations.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinksIntroStep(number: Int, text: String) {
+    Row {
+        Text(
+            text = "$number.",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            modifier = Modifier.width(28.dp),
+        )
+        Text(text = text, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+    }
+}
+
+@Composable
+private fun WelcomeButton(text: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.White,
+            contentColor = WelcomeDeepBlue,
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        modifier = Modifier
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .height(56.dp),
+    ) {
+        Text(text = text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The other way on, below a [WelcomeButton] and the same size but quieter: an outline over a
+ * faint wash of white, so it reads as a button on the night sky without competing. */
+@Composable
+private fun WelcomeSecondaryButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White.copy(alpha = 0.08f),
+            contentColor = Color.White,
+        ),
+        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .height(56.dp),
+    ) {
+        Text(text = text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -195,6 +322,8 @@ fun OdysseyNightBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
+            // Keeps taps between the buttons from reaching what's underneath.
+            .pointerInput(Unit) {}
             .background(
                 Brush.verticalGradient(
                     0f to WelcomeNight,

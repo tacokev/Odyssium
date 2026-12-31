@@ -458,6 +458,10 @@ val HideBadgeBannersKey = booleanPreferencesKey("hideBadgeBanners")
  * shown once: logged out after that, the app is used without an account (see FreeRadio). */
 val WelcomeSeenKey = booleanPreferencesKey("welcomeSeen")
 
+/** Whether the welcome screen's second page, about opening club links in the app, is still to be
+ * shown. Only set on leaving the first page, so it's never shown to anyone already past that. */
+val LinksIntroPendingKey = booleanPreferencesKey("linksIntroPending")
+
 /** Whether the free Home's "Have a Club membership?" card was closed, for good. Logging in is
  * still in Settings > Account. */
 val ClubMembershipCardDismissedKey = booleanPreferencesKey("clubMembershipCardDismissed")
